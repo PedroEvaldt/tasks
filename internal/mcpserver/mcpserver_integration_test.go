@@ -4,7 +4,9 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/PedroEvaldt/tasks/internal/fetch"
 	"github.com/PedroEvaldt/tasks/internal/files"
 	"github.com/PedroEvaldt/tasks/internal/testutil"
 	"github.com/PedroEvaldt/tasks/internal/track"
@@ -36,8 +39,29 @@ func newSession(t *testing.T) *mcp.ClientSession {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A local "internet" serving a PDF; the real Fetcher would refuse a
+	// loopback address, so the test uses a plain client (TestAddFileRefusesLocalURL
+	// covers the real one).
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/apostila.pdf":
+			w.Header().Set("Content-Type", "application/pdf")
+			_, _ = w.Write([]byte(testPDF))
+		case "/download":
+			w.Header().Set("Content-Type", "application/pdf")
+			_, _ = w.Write([]byte(testPDF))
+		case "/page.html":
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte("<html><script>x</script></html>"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(web.Close)
+	fileWebURL = web.URL
 	srv := httptest.NewServer(Handler(Options{
-		Service: svc, Token: testToken, PublicUIURL: "http://trilhas.test/", Files: store, Now: func() time.Time { return day },
+		Service: svc, Token: testToken, PublicUIURL: "http://trilhas.test/", Files: store,
+		Fetcher: &fetch.Fetcher{Client: web.Client()}, MaxUploadBytes: 1 << 20, Now: func() time.Time { return day },
 	}))
 	t.Cleanup(srv.Close)
 	session, err := connect(t, srv.URL+"/mcp", testToken)
@@ -188,9 +212,9 @@ func TestToolErrorsAreActionable(t *testing.T) {
 		args map[string]any
 		want string
 	}{
-		{"get_track", map[string]any{"track": "nao-existe"}, "não encontrado"},
+		{"get_track", map[string]any{"track": "nao-existe"}, "trilha não encontrada"},
 		{"update_step", map[string]any{"step_id": "abc", "status": "done"}, "step_id inválido"},
-		{"update_step", map[string]any{"step_id": "00000000-0000-0000-0000-000000000000", "status": "done"}, "não encontrado"},
+		{"update_step", map[string]any{"step_id": "00000000-0000-0000-0000-000000000000", "status": "done"}, "passo não encontrado"},
 		{"create_track", map[string]any{"title": " ", "modules": []any{}}, "título da trilha é obrigatório"},
 		{"update_track", map[string]any{"track": "x"}, "nada para alterar"},
 	}
@@ -199,5 +223,125 @@ func TestToolErrorsAreActionable(t *testing.T) {
 		if !res.IsError || !strings.Contains(errorText(res), c.want) {
 			t.Errorf("%s: isError=%v text=%q, want %q", c.tool, res.IsError, errorText(res), c.want)
 		}
+	}
+}
+
+const testPDF = "%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n"
+
+// fileWebURL is the local server newSession starts for add_file downloads.
+var fileWebURL string
+
+func firstStep(t *testing.T, s *mcp.ClientSession) string {
+	t.Helper()
+	var created createOut
+	call(t, s, "create_track", map[string]any{"title": "Arquivos", "modules": []any{
+		map[string]any{"title": "M", "steps": []any{map[string]any{"title": "S"}}},
+	}}, &created)
+	var detail trackOut
+	call(t, s, "get_track", map[string]any{"track": created.Slug}, &detail)
+	return detail.Modules[0].Steps[0].ID
+}
+
+func TestAddFile(t *testing.T) {
+	s := newSession(t)
+	step := firstStep(t, s)
+
+	// From a URL: the name comes from the path.
+	var out addFileOut
+	res := call(t, s, "add_file", map[string]any{"step_id": step, "url": fileWebURL + "/apostila.pdf", "title": "Apostila"}, &out)
+	if res.IsError {
+		t.Fatalf("add_file url: %s", errorText(res))
+	}
+	if out.Resource.Kind != "file" || out.Resource.FileName != "apostila.pdf" || out.Resource.Title != "Apostila" ||
+		out.Resource.FileSize != int64(len(testPDF)) || !strings.HasPrefix(out.Resource.URL, "http://trilhas.test/files/") {
+		t.Errorf("url file = %+v", out.Resource)
+	}
+	// No extension in the URL: taken from Content-Type.
+	call(t, s, "add_file", map[string]any{"step_id": step, "url": fileWebURL + "/download"}, &out)
+	if out.Resource.FileName != "download.pdf" {
+		t.Errorf("name from content type = %q", out.Resource.FileName)
+	}
+	// Inline base64.
+	call(t, s, "add_file", map[string]any{"step_id": step, "file_name": "gerado.pdf",
+		"content_base64": base64.StdEncoding.EncodeToString([]byte(testPDF))}, &out)
+	if out.Resource.FileName != "gerado.pdf" || out.Resource.Title != "gerado" {
+		t.Errorf("base64 file = %+v", out.Resource)
+	}
+
+	// A real PDF of 1.5 MiB: under the 5 MB base64 cap, over this server's
+	// MAX_UPLOAD_MB (1), which applies too.
+	big := base64.StdEncoding.EncodeToString([]byte(testPDF + strings.Repeat(" ", 3<<19)))
+	res = call(t, s, "add_file", map[string]any{"step_id": step, "file_name": "grande.pdf", "content_base64": big}, nil)
+	if !res.IsError || !strings.Contains(errorText(res), "passa de 1 MB") {
+		t.Errorf("upload limit ignored for base64: %s", errorText(res))
+	}
+
+	for name, args := range map[string]map[string]any{
+		"html is refused":     {"url": fileWebURL + "/page.html"},
+		"404":                 {"url": fileWebURL + "/nada.pdf"},
+		"both inputs":         {"url": fileWebURL + "/apostila.pdf", "content_base64": "eA==", "file_name": "x.pdf"},
+		"neither input":       {},
+		"base64 without name": {"content_base64": "eA=="},
+		"bad base64":          {"content_base64": "%%%", "file_name": "x.pdf"},
+		"content not a pdf":   {"content_base64": base64.StdEncoding.EncodeToString([]byte("<html>")), "file_name": "x.pdf"},
+		"executable":          {"content_base64": base64.StdEncoding.EncodeToString([]byte("MZ")), "file_name": "x.exe"},
+		// 7 MiB of base64 is 5.25 MiB of file: over the cap, still under the request limit.
+		"too large for base64": {"content_base64": strings.Repeat("A", 7<<20), "file_name": "x.pdf"},
+	} {
+		args["step_id"] = step
+		if res := call(t, s, "add_file", args, nil); !res.IsError {
+			t.Errorf("%s: should fail", name)
+		}
+	}
+}
+
+func TestAddFileRefusesLocalURL(t *testing.T) {
+	pool := testutil.NewPool(t)
+	store, _ := files.NewStore(t.TempDir())
+	internal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(testPDF))
+	}))
+	defer internal.Close()
+	srv := httptest.NewServer(Handler(Options{
+		Service: track.NewService(pool, track.Options{}), Token: testToken, Files: store, Fetcher: fetch.New(5 * time.Second),
+	}))
+	defer srv.Close()
+	s, err := connect(t, srv.URL+"/mcp", testToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	step := firstStep(t, s)
+	res := call(t, s, "add_file", map[string]any{"step_id": step, "url": internal.URL + "/x.pdf"}, nil)
+	if !res.IsError || !strings.Contains(errorText(res), "não é público") {
+		t.Errorf("a local URL must be refused: %s", errorText(res))
+	}
+}
+
+func TestDeleteNote(t *testing.T) {
+	s := newSession(t)
+	step := firstStep(t, s)
+	var upd updateStepOut
+	call(t, s, "update_step", map[string]any{"step_id": step, "append_note": "Primeira."}, &upd)
+	call(t, s, "update_step", map[string]any{"step_id": step, "append_note": "Segunda."}, &upd)
+	if len(upd.Step.ClaudeNotes) != 2 {
+		t.Fatalf("notes = %+v", upd.Step.ClaudeNotes)
+	}
+
+	var out deleteNoteOut
+	res := call(t, s, "delete_note", map[string]any{"note_id": upd.Step.ClaudeNotes[0].ID}, &out)
+	if res.IsError || !out.Deleted || out.StepID != step || out.URL == "" {
+		t.Fatalf("delete_note = %+v %s", out, errorText(res))
+	}
+	var detail trackOut
+	call(t, s, "get_track", map[string]any{"track": "arquivos"}, &detail)
+	if notes := detail.Modules[0].Steps[0].ClaudeNotes; len(notes) != 1 || notes[0].Body != "Segunda." {
+		t.Errorf("remaining notes = %+v", notes)
+	}
+	if res := call(t, s, "delete_note", map[string]any{"note_id": upd.Step.ClaudeNotes[0].ID}, nil); !res.IsError || !strings.Contains(errorText(res), "nota não encontrada") {
+		t.Errorf("second delete: %s", errorText(res))
+	}
+	if res := call(t, s, "delete_note", map[string]any{"note_id": "x"}, nil); !res.IsError {
+		t.Error("bad id must fail")
 	}
 }

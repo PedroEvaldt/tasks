@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -71,6 +72,27 @@ func Accept() string {
 		exts = append(exts, ext)
 	}
 	return strings.Join(exts, ",")
+}
+
+// NameWithExt makes sure name carries an accepted extension, taking it from
+// the HTTP Content-Type when the name has none (e.g. ".../download").
+func NameWithExt(name, contentType string) string {
+	if _, ok := types[strings.ToLower(filepath.Ext(name))]; ok {
+		return name
+	}
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		return name
+	}
+	for _, ext := range []string{".pdf", ".md", ".txt", ".png", ".jpg", ".webp", ".gif", ".docx", ".pptx", ".xlsx", ".odt", ".epub", ".zip"} {
+		if t := types[ext]; strings.HasPrefix(t.MIME, mediaType) {
+			if name == "" || name == "arquivo" {
+				return "arquivo" + ext
+			}
+			return name + ext
+		}
+	}
+	return name
 }
 
 // ErrType means the file's extension or content is not accepted.

@@ -73,11 +73,16 @@ The MCP listener (`MCP_ADDR`, port 8081) serves only `/mcp` and requires
 | `get_track` | One track with every module, step and resource, with ids |
 | `create_track` | Creates a whole track; returns its URL and warnings about broken YouTube links |
 | `add_steps` | Appends steps to a module (created when missing) |
-| `add_resource` | Attaches a link to a step, e.g. to replace a broken video |
-| `update_step` | Changes a step's status and appends dated notes |
+| `add_resource` | Attaches a link to a step (e.g. to replace a broken video), or a Markdown document Claude writes |
+| `add_file` | Attaches a file: downloaded from a public URL, or sent as base64 (up to 5 MB) |
+| `update_step` | Changes a step's status, description, and adds Claude's notes |
 | `update_track` | Pauses, finishes, archives or renames a track |
+| `delete_note` | Deletes one of Claude's notes |
 
-Nothing can be deleted through MCP. Setting it up for claude.ai (Tailscale
+`add_file` only downloads from public internet addresses: the check runs on
+every connection, after DNS and on each redirect, so the server cannot be
+pointed at the home network, the tailnet or other containers. The only thing
+that can be deleted through MCP is Claude's own notes. Setting it up for claude.ai (Tailscale
 Funnel, connector header) is in [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 ## Discord digest

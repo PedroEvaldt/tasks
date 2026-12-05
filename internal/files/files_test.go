@@ -143,3 +143,18 @@ func TestSweep(t *testing.T) {
 		}
 	}
 }
+
+func TestNameWithExt(t *testing.T) {
+	cases := []struct{ name, ct, want string }{
+		{"apostila.pdf", "application/octet-stream", "apostila.pdf"},
+		{"download", "application/pdf", "download.pdf"},
+		{"", "image/png", "arquivo.png"},
+		{"resumo", "text/markdown; charset=utf-8", "resumo.md"},
+		{"pagina", "text/html", "pagina"},
+	}
+	for _, c := range cases {
+		if got := NameWithExt(c.name, c.ct); got != c.want {
+			t.Errorf("NameWithExt(%q, %q) = %q, want %q", c.name, c.ct, got, c.want)
+		}
+	}
+}

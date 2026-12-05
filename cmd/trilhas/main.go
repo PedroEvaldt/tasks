@@ -18,6 +18,7 @@ import (
 	"github.com/PedroEvaldt/tasks/internal/config"
 	"github.com/PedroEvaldt/tasks/internal/db"
 	"github.com/PedroEvaldt/tasks/internal/db/migrations"
+	"github.com/PedroEvaldt/tasks/internal/fetch"
 	"github.com/PedroEvaldt/tasks/internal/files"
 	"github.com/PedroEvaldt/tasks/internal/mcpserver"
 	"github.com/PedroEvaldt/tasks/internal/track"
@@ -98,14 +99,19 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 
 	servers := []*http.Server{newServer(cfg.HTTPAddr, ui.Handler())}
 	if cfg.MCPToken != "" {
-		servers = append(servers, newServer(cfg.MCPAddr, mcpserver.Handler(mcpserver.Options{
-			Service:     svc,
-			Token:       cfg.MCPToken,
-			PublicUIURL: cfg.PublicUIURL,
-			Files:       store,
-			Logger:      logger,
-			Location:    cfg.Location,
-		})))
+		mcpSrv := newServer(cfg.MCPAddr, mcpserver.Handler(mcpserver.Options{
+			Service:        svc,
+			Token:          cfg.MCPToken,
+			PublicUIURL:    cfg.PublicUIURL,
+			Files:          store,
+			Fetcher:        fetch.New(fetchTimeout),
+			MaxUploadBytes: cfg.MaxUploadBytes,
+			Logger:         logger,
+			Location:       cfg.Location,
+		}))
+		// add_file may download for up to fetchTimeout before answering.
+		mcpSrv.WriteTimeout = fetchTimeout + time.Minute
+		servers = append(servers, mcpSrv)
 	} else {
 		logger.Warn("MCP_TOKEN is empty: the MCP endpoint is disabled")
 	}
@@ -114,6 +120,9 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	}
 	return run(ctx, logger, servers)
 }
+
+// fetchTimeout bounds a download made by the MCP tool add_file.
+const fetchTimeout = 2 * time.Minute
 
 // Retention of stored files no resource points at.
 const (

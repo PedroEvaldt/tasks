@@ -19,6 +19,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/PedroEvaldt/tasks/internal/fetch"
 	"github.com/PedroEvaldt/tasks/internal/files"
 	"github.com/PedroEvaldt/tasks/internal/track"
 )
@@ -32,8 +33,9 @@ const Instructions = `Trilhas keeps the user's learning tracks (study plans) and
 - When the user reports progress ("terminei", "pulei", "comecei"), call update_step.
 - Step descriptions and notes are rendered as Markdown (lists, **bold**, inline code, code blocks, links). Put what to study and how — guides, step-by-step instructions, commands — in the step description (update_step with description, which replaces it; read the current one with get_track first and keep what still matters). Use append_note only for short records of what the user learned or decided: each one is saved as a separate, dated Claude note, and the user's own notes are never changed.
 - Never invent ids: take them from list_tracks or get_track. Always give the user the url of the track you touched.
-- Materials can also be Markdown documents you write: add_resource with title and content (no url) saves a .md file the user reads on the track page. The user can upload PDFs and other files there; those show up as kind "file".
-- Deleting is only possible in the web UI.`
+- Materials can also be Markdown documents you write: add_resource with title and content (no url) saves a .md file the user reads on the track page.
+- add_file attaches a real file: give the public URL of a PDF, paper, slide deck or image and the server downloads it (only public internet addresses; up to the server's size limit), or send a small file you created as content_base64 with its file_name. Files show up as kind "file".
+- delete_note removes one of your own notes (claude_notes). Everything else, including the user's notes, is deleted only in the web UI.`
 
 // Options configure the MCP endpoint.
 type Options struct {
@@ -43,30 +45,39 @@ type Options struct {
 	// PublicUIURL is used to build the links returned to Claude.
 	PublicUIURL string
 	Logger      *slog.Logger
-	// Files stores Markdown materials sent with add_resource content.
+	// Files stores Markdown materials and files added through MCP.
 	Files *files.Store
+	// Fetcher downloads files for add_file with a url; nil turns that off.
+	Fetcher *fetch.Fetcher
+	// MaxUploadBytes caps a downloaded file.
+	MaxUploadBytes int64
 	// Now defaults to time.Now; used to date appended notes.
 	Now      func() time.Time
 	Location *time.Location
 }
 
 type tools struct {
-	svc   *track.Service
-	files *files.Store
-	ui    string
-	now   func() time.Time
-	loc   *time.Location
-	logs  *slog.Logger
+	svc       *track.Service
+	files     *files.Store
+	fetcher   *fetch.Fetcher
+	maxUpload int64
+	ui        string
+	now       func() time.Time
+	loc       *time.Location
+	logs      *slog.Logger
 }
 
 // NewServer builds the MCP server with every tool registered.
 func NewServer(opts Options) *mcp.Server {
-	t := &tools{svc: opts.Service, files: opts.Files, ui: strings.TrimRight(opts.PublicUIURL, "/"), now: opts.Now, loc: opts.Location, logs: opts.Logger}
+	t := &tools{svc: opts.Service, files: opts.Files, fetcher: opts.Fetcher, maxUpload: opts.MaxUploadBytes, ui: strings.TrimRight(opts.PublicUIURL, "/"), now: opts.Now, loc: opts.Location, logs: opts.Logger}
 	if t.now == nil {
 		t.now = time.Now
 	}
 	if t.loc == nil {
 		t.loc = time.UTC
+	}
+	if t.maxUpload <= 0 {
+		t.maxUpload = 50 << 20
 	}
 	if t.logs == nil {
 		t.logs = slog.New(slog.DiscardHandler)
@@ -74,7 +85,7 @@ func NewServer(opts Options) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "trilhas", Title: "Trilhas de estudo", Version: "1.0.0"},
 		&mcp.ServerOptions{Instructions: Instructions})
 
-	closed := false
+	closed, open, destructive := false, true, true
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &closed}
 	// Write tools add or change rows but never delete anything.
 	write := &mcp.ToolAnnotations{DestructiveHint: &closed, OpenWorldHint: &closed}
@@ -113,6 +124,17 @@ func NewServer(opts Options) *mcp.Server {
 		Description: "Change a track's status (active, paused, done, archived) or its title, goal or description.",
 		Annotations: write,
 	}, t.updateTrack)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "add_file",
+		Description: "Attach a file to a step: download it from a public URL (a PDF, paper, slides, image) or send a small file you created as base64. PDFs, Markdown, text and images open in the app; Word, PowerPoint, sheets, EPUB and ZIP download.",
+		// Downloads from the internet: an open-world tool.
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: &closed, OpenWorldHint: &open},
+	}, t.addFile)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "delete_note",
+		Description: "Delete one of Claude's notes on a step (claude_notes in get_track). The user's own notes cannot be deleted through MCP.",
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: &destructive, OpenWorldHint: &closed},
+	}, t.deleteNote)
 	return s
 }
 
@@ -125,6 +147,9 @@ func Handler(opts Options) http.Handler {
 		Stateless:    true,
 		JSONResponse: true,
 		Logger:       opts.Logger,
+		// add_file may carry a base64 file of up to 5 MB (about 6.7 MB of
+		// text); the SDK's default limit is 4 MiB.
+		MaxRequestBodyBytes: 8 << 20,
 		// Behind Tailscale Funnel requests reach a local address with the
 		// public ts.net Host. DNS rebinding cannot forge the Bearer token,
 		// so the SDK's localhost check would only get in the way.
@@ -151,13 +176,15 @@ func Handler(opts Options) http.Handler {
 
 // toolError turns service errors into messages Claude can act on; internal
 // errors are logged and not shown.
-func (t *tools) toolError(err error, what string) error {
+// toolError turns a service error into the message Claude sees; notFound
+// is the phrase for a missing id, e.g. "trilha não encontrada".
+func (t *tools) toolError(err error, notFound string) error {
 	var ve *track.ValidationError
 	switch {
 	case errors.As(err, &ve):
 		return fmt.Errorf("dados inválidos: %s", strings.Join(ve.Problems, "; "))
 	case errors.Is(err, track.ErrNotFound):
-		return fmt.Errorf("%s não encontrado; use list_tracks ou get_track para obter ids válidos", what)
+		return fmt.Errorf("%s; use list_tracks ou get_track para obter ids válidos", notFound)
 	default:
 		t.logs.Error("mcp tool failed", slog.Any("error", err))
 		return errors.New("erro interno no servidor de trilhas")

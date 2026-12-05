@@ -1,9 +1,12 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -11,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/PedroEvaldt/tasks/internal/fetch"
 	"github.com/PedroEvaldt/tasks/internal/files"
 	"github.com/PedroEvaldt/tasks/internal/track"
 )
@@ -146,7 +150,7 @@ type listOut struct {
 func (t *tools) listTracks(ctx context.Context, _ *mcp.CallToolRequest, in listIn) (*mcp.CallToolResult, listOut, error) {
 	all, err := t.svc.ListOverviews(ctx)
 	if err != nil {
-		return nil, listOut{}, t.toolError(err, "trilha")
+		return nil, listOut{}, t.toolError(err, "trilha não encontrada")
 	}
 	filter := strings.ToLower(strings.TrimSpace(in.Status))
 	out := listOut{Tracks: []trackSummary{}}
@@ -195,7 +199,7 @@ func (t *tools) detail(ctx context.Context, ref string) (trackOut, error) {
 func (t *tools) getTrack(ctx context.Context, _ *mcp.CallToolRequest, in getIn) (*mcp.CallToolResult, trackOut, error) {
 	out, err := t.detail(ctx, in.Track)
 	if err != nil {
-		return nil, trackOut{}, t.toolError(err, "trilha")
+		return nil, trackOut{}, t.toolError(err, "trilha não encontrada")
 	}
 	return nil, out, nil
 }
@@ -212,7 +216,7 @@ type createOut struct {
 func (t *tools) createTrack(ctx context.Context, _ *mcp.CallToolRequest, in track.Input) (*mcp.CallToolResult, createOut, error) {
 	created, err := t.svc.CreateTrack(ctx, in, track.SourceMCP)
 	if err != nil {
-		return nil, createOut{}, t.toolError(err, "trilha")
+		return nil, createOut{}, t.toolError(err, "trilha não encontrada")
 	}
 	return nil, createOut{
 		ID: created.Track.ID.String(), Slug: created.Track.Slug, URL: t.trackURL(created.Track.Slug), Warnings: created.Warnings,
@@ -238,11 +242,11 @@ type addStepsOut struct {
 func (t *tools) addSteps(ctx context.Context, _ *mcp.CallToolRequest, in addStepsIn) (*mcp.CallToolResult, addStepsOut, error) {
 	added, err := t.svc.AddSteps(ctx, strings.TrimSpace(in.Track), in.Module, in.Steps)
 	if err != nil {
-		return nil, addStepsOut{}, t.toolError(err, "trilha")
+		return nil, addStepsOut{}, t.toolError(err, "trilha não encontrada")
 	}
 	tr, err := t.svc.GetTrack(ctx, strings.TrimSpace(in.Track))
 	if err != nil {
-		return nil, addStepsOut{}, t.toolError(err, "trilha")
+		return nil, addStepsOut{}, t.toolError(err, "trilha não encontrada")
 	}
 	return nil, addStepsOut{
 		ModuleID: added.Module.ID.String(), Module: added.Module.Title, Added: len(in.Steps),
@@ -276,13 +280,13 @@ func (t *tools) addResource(ctx context.Context, _ *mcp.CallToolRequest, in addR
 	content, url := strings.TrimSpace(in.Content), strings.TrimSpace(in.URL)
 	switch {
 	case content != "" && url != "":
-		return nil, addResourceOut{}, t.toolError(&track.ValidationError{Problems: []string{"envie url ou content, não os dois"}}, "passo")
+		return nil, addResourceOut{}, t.toolError(&track.ValidationError{Problems: []string{"envie url ou content, não os dois"}}, "passo não encontrado")
 	case content != "":
 		return t.addMarkdown(ctx, stepID, in.Title, content)
 	}
 	res, warnings, err := t.svc.AddResource(ctx, stepID, track.ResourceInput{Kind: in.Kind, URL: url, Title: in.Title})
 	if err != nil {
-		return nil, addResourceOut{}, t.toolError(err, "passo")
+		return nil, addResourceOut{}, t.toolError(err, "passo não encontrado")
 	}
 	return nil, addResourceOut{Resource: t.toResourceOut(res), Warnings: warnings}, nil
 }
@@ -294,21 +298,21 @@ func (t *tools) addMarkdown(ctx context.Context, stepID uuid.UUID, title, conten
 	}
 	title = strings.TrimSpace(title)
 	if title == "" {
-		return nil, addResourceOut{}, t.toolError(&track.ValidationError{Problems: []string{"informe um title para o material"}}, "passo")
+		return nil, addResourceOut{}, t.toolError(&track.ValidationError{Problems: []string{"informe um title para o material"}}, "passo não encontrado")
 	}
 	saved, err := t.files.SaveMarkdown(content, maxMarkdownBytes)
 	switch {
 	case errors.Is(err, files.ErrTooLarge):
-		return nil, addResourceOut{}, t.toolError(&track.ValidationError{Problems: []string{fmt.Sprintf("content passa de %d KB", maxMarkdownBytes>>10)}}, "passo")
+		return nil, addResourceOut{}, t.toolError(&track.ValidationError{Problems: []string{fmt.Sprintf("content passa de %d KB", maxMarkdownBytes>>10)}}, "passo não encontrado")
 	case err != nil:
-		return nil, addResourceOut{}, t.toolError(&track.ValidationError{Problems: []string{"content precisa ser texto UTF-8 não vazio"}}, "passo")
+		return nil, addResourceOut{}, t.toolError(&track.ValidationError{Problems: []string{"content precisa ser texto UTF-8 não vazio"}}, "passo não encontrado")
 	}
 	res, err := t.svc.AddFileResource(ctx, stepID, title, track.FileInput{
 		Key: saved.Key, Name: files.CleanName(title) + ".md", Type: saved.Type.MIME, Size: saved.Size,
 	})
 	if err != nil {
 		_ = t.files.Remove(saved.Key)
-		return nil, addResourceOut{}, t.toolError(err, "passo")
+		return nil, addResourceOut{}, t.toolError(err, "passo não encontrado")
 	}
 	return nil, addResourceOut{Resource: t.toResourceOut(res)}, nil
 }
@@ -341,7 +345,7 @@ func (t *tools) updateStep(ctx context.Context, _ *mcp.CallToolRequest, in updat
 	}
 	note := strings.TrimSpace(in.AppendNote)
 	if utf8.RuneCountInString(note) > maxNoteLen {
-		return nil, updateStepOut{}, t.toolError(&track.ValidationError{Problems: []string{"append_note passa de 2000 caracteres"}}, "passo")
+		return nil, updateStepOut{}, t.toolError(&track.ValidationError{Problems: []string{"append_note passa de 2000 caracteres"}}, "passo não encontrado")
 	}
 	if d := strings.TrimSpace(in.Description); d != "" {
 		patch.Description = &d
@@ -350,19 +354,19 @@ func (t *tools) updateStep(ctx context.Context, _ *mcp.CallToolRequest, in updat
 		patch.ClaudeNote = &note
 	}
 	if patch.Status == nil && patch.Description == nil && patch.ClaudeNote == nil {
-		return nil, updateStepOut{}, t.toolError(&track.ValidationError{Problems: []string{"informe status, description ou append_note"}}, "passo")
+		return nil, updateStepOut{}, t.toolError(&track.ValidationError{Problems: []string{"informe status, description ou append_note"}}, "passo não encontrado")
 	}
 	// One transaction: status, description and note apply together or not at all.
 	if _, err := t.svc.UpdateStep(ctx, stepID, patch); err != nil {
-		return nil, updateStepOut{}, t.toolError(err, "passo")
+		return nil, updateStepOut{}, t.toolError(err, "passo não encontrado")
 	}
 	sd, err := t.svc.GetStep(ctx, stepID)
 	if err != nil {
-		return nil, updateStepOut{}, t.toolError(err, "passo")
+		return nil, updateStepOut{}, t.toolError(err, "passo não encontrado")
 	}
 	tr, err := t.svc.GetTrack(ctx, sd.TrackID.String())
 	if err != nil {
-		return nil, updateStepOut{}, t.toolError(err, "trilha")
+		return nil, updateStepOut{}, t.toolError(err, "trilha não encontrada")
 	}
 	return nil, updateStepOut{Step: t.toStepOut(sd.Step), TrackStatus: tr.Status, URL: t.trackURL(tr.Slug)}, nil
 }
@@ -386,15 +390,169 @@ func (t *tools) updateTrack(ctx context.Context, _ *mcp.CallToolRequest, in upda
 	}
 	patch := track.Patch{Status: opt(in.Status), Title: opt(in.Title), Goal: opt(in.Goal), Description: opt(in.Description)}
 	if patch.Status == nil && patch.Title == nil && patch.Goal == nil && patch.Description == nil {
-		return nil, trackSummary{}, t.toolError(&track.ValidationError{Problems: []string{"nada para alterar"}}, "trilha")
+		return nil, trackSummary{}, t.toolError(&track.ValidationError{Problems: []string{"nada para alterar"}}, "trilha não encontrada")
 	}
 	tr, err := t.svc.UpdateTrack(ctx, strings.TrimSpace(in.Track), patch)
 	if err != nil {
-		return nil, trackSummary{}, t.toolError(err, "trilha")
+		return nil, trackSummary{}, t.toolError(err, "trilha não encontrada")
 	}
 	d, err := t.detail(ctx, tr.ID.String())
 	if err != nil {
-		return nil, trackSummary{}, t.toolError(err, "trilha")
+		return nil, trackSummary{}, t.toolError(err, "trilha não encontrada")
 	}
 	return nil, d.Summary, nil
+}
+
+// add_file
+
+type addFileIn struct {
+	StepID        string `json:"step_id" jsonschema:"step id from get_track"`
+	URL           string `json:"url,omitempty" jsonschema:"public http(s) link to a PDF, Markdown, text, image or document; the server downloads it"`
+	ContentBase64 string `json:"content_base64,omitempty" jsonschema:"the file itself, base64-encoded: for small files you created (at most 5 MB)"`
+	FileName      string `json:"file_name,omitempty" jsonschema:"file name with extension, e.g. apostila.pdf; required with content_base64, optional with url"`
+	Title         string `json:"title,omitempty" jsonschema:"title shown in the app; defaults to the file name"`
+}
+
+type addFileOut struct {
+	Resource resourceOut `json:"resource"`
+}
+
+// maxBase64File caps a file sent inline; it also has to fit in one MCP
+// request (Handler raises the SDK's 4 MiB default accordingly).
+const maxBase64File = 5 << 20
+
+// fetchTimeout bounds a download from a URL.
+const fetchTimeout = 2 * time.Minute
+
+func (t *tools) addFile(ctx context.Context, _ *mcp.CallToolRequest, in addFileIn) (*mcp.CallToolResult, addFileOut, error) {
+	stepID, err := parseID(in.StepID, "step_id")
+	if err != nil {
+		return nil, addFileOut{}, err
+	}
+	if t.files == nil {
+		return nil, addFileOut{}, errors.New("este servidor não guarda arquivos")
+	}
+	invalid := func(msg string) error {
+		return t.toolError(&track.ValidationError{Problems: []string{msg}}, "passo não encontrado")
+	}
+	url, content := strings.TrimSpace(in.URL), strings.TrimSpace(in.ContentBase64)
+	var saved files.Saved
+	var name string
+	switch {
+	case url != "" && content != "":
+		return nil, addFileOut{}, invalid("envie url ou content_base64, não os dois")
+	case url != "":
+		if t.fetcher == nil {
+			return nil, addFileOut{}, invalid("este servidor não baixa arquivos")
+		}
+		dctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+		defer cancel()
+		d, err := t.fetcher.Get(dctx, url)
+		switch {
+		case errors.Is(err, fetch.ErrBlocked):
+			return nil, addFileOut{}, invalid("a URL aponta para um endereço que não é público; só links da internet são aceitos")
+		case err != nil:
+			return nil, addFileOut{}, invalid("não foi possível baixar o arquivo: " + err.Error())
+		}
+		defer func() { _ = d.Body.Close() }()
+		given := in.FileName
+		if given == "" {
+			given = d.Name
+		}
+		name = files.NameWithExt(files.CleanName(given), d.ContentType)
+		saved, err = t.files.Save(name, d.Body, t.maxUpload)
+		if err != nil {
+			return nil, addFileOut{}, t.saveError(err, name, t.maxUpload)
+		}
+	case content != "":
+		if in.FileName == "" {
+			return nil, addFileOut{}, invalid("informe file_name com a extensão, por exemplo apostila.pdf")
+		}
+		limit := min(int64(maxBase64File), t.maxUpload)
+		data, err := decodeBase64(content, int(limit))
+		if err != nil {
+			return nil, addFileOut{}, invalid(err.Error())
+		}
+		name = files.CleanName(in.FileName)
+		saved, err = t.files.Save(name, bytes.NewReader(data), limit)
+		if err != nil {
+			return nil, addFileOut{}, t.saveError(err, name, limit)
+		}
+	default:
+		return nil, addFileOut{}, invalid("informe url ou content_base64")
+	}
+
+	res, err := t.svc.AddFileResource(ctx, stepID, in.Title, track.FileInput{
+		Key: saved.Key, Name: name, Type: saved.Type.MIME, Size: saved.Size,
+	})
+	if err != nil {
+		_ = t.files.Remove(saved.Key)
+		return nil, addFileOut{}, t.toolError(err, "passo não encontrado")
+	}
+	return nil, addFileOut{Resource: t.toResourceOut(res)}, nil
+}
+
+func (t *tools) saveError(err error, name string, limit int64) error {
+	var msg string
+	switch {
+	case errors.Is(err, files.ErrType):
+		msg = name + ": tipo não aceito (use PDF, Markdown, texto, imagem PNG/JPG/WebP/GIF, Word, PowerPoint, planilha, ODT, EPUB ou ZIP)"
+	case errors.Is(err, files.ErrTooLarge):
+		msg = fmt.Sprintf("%s: passa de %d MB", name, limit>>20)
+	default:
+		t.logs.Error("save mcp file", slog.Any("error", err))
+		msg = name + ": não foi possível salvar"
+	}
+	return t.toolError(&track.ValidationError{Problems: []string{msg}}, "passo não encontrado")
+}
+
+// decodeBase64 accepts standard or URL-safe base64, padded or not, with
+// line breaks.
+func decodeBase64(s string, maxBytes int) ([]byte, error) {
+	s = strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\r' || r == ' ' || r == '\t' {
+			return -1
+		}
+		return r
+	}, s)
+	if base64.StdEncoding.DecodedLen(len(s)) > maxBytes+3 {
+		return nil, fmt.Errorf("o arquivo passa de %d MB", maxBytes>>20)
+	}
+	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+		if data, err := enc.DecodeString(s); err == nil {
+			if len(data) > maxBytes {
+				return nil, fmt.Errorf("o arquivo passa de %d MB", maxBytes>>20)
+			}
+			return data, nil
+		}
+	}
+	return nil, errors.New("content_base64 não é base64 válido")
+}
+
+// delete_note
+
+type deleteNoteIn struct {
+	NoteID string `json:"note_id" jsonschema:"id of one of Claude's notes (claude_notes in get_track)"`
+}
+
+type deleteNoteOut struct {
+	Deleted bool   `json:"deleted"`
+	StepID  string `json:"step_id"`
+	URL     string `json:"url"`
+}
+
+func (t *tools) deleteNote(ctx context.Context, _ *mcp.CallToolRequest, in deleteNoteIn) (*mcp.CallToolResult, deleteNoteOut, error) {
+	noteID, err := parseID(in.NoteID, "note_id")
+	if err != nil {
+		return nil, deleteNoteOut{}, err
+	}
+	stepID, err := t.svc.DeleteStepNote(ctx, noteID)
+	if err != nil {
+		return nil, deleteNoteOut{}, t.toolError(err, "nota não encontrada")
+	}
+	out := deleteNoteOut{Deleted: true, StepID: stepID.String()}
+	if sd, err := t.svc.GetStep(ctx, stepID); err == nil {
+		out.URL = t.trackURL(sd.TrackSlug)
+	}
+	return nil, out, nil
 }

@@ -55,14 +55,22 @@ func TestToolsAreListed(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]bool{"list_tracks": false, "get_track": false, "create_track": false, "add_steps": false,
-		"add_resource": false, "update_step": false, "update_track": false}
+		"add_resource": false, "update_step": false, "update_track": false, "add_file": false, "delete_note": false}
 	for _, tool := range res.Tools {
 		if _, ok := want[tool.Name]; !ok {
 			t.Errorf("unexpected tool %s", tool.Name)
 		}
 		want[tool.Name] = true
-		if strings.Contains(tool.Name, "delete") {
+		// The only deletion over MCP is Claude's own notes.
+		if strings.Contains(tool.Name, "delete") && tool.Name != "delete_note" {
 			t.Errorf("deleting must stay out of MCP: %s", tool.Name)
+		}
+		a := tool.Annotations
+		if a == nil || a.OpenWorldHint == nil || *a.OpenWorldHint != (tool.Name == "add_file") {
+			t.Errorf("%s: only add_file reaches the outside world", tool.Name)
+		}
+		if a != nil && (a.DestructiveHint != nil && *a.DestructiveHint) != (tool.Name == "delete_note") {
+			t.Errorf("%s: only delete_note is destructive", tool.Name)
 		}
 	}
 	for name, seen := range want {
