@@ -11,8 +11,11 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/trilhas ./cmd/tril
 FROM alpine:3.22
 
 RUN apk add --no-cache ca-certificates \
-    && adduser -D -H -u 10001 trilhas
+    && adduser -D -H -u 10001 trilhas \
+    && mkdir -p /data/files && chown trilhas:trilhas /data/files
 COPY --from=builder /out/trilhas /usr/local/bin/trilhas
+# Uploaded files; compose mounts a volume here (owned by trilhas on creation).
+ENV FILES_DIR=/data/files
 
 USER trilhas
 EXPOSE 8080 8081

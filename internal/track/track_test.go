@@ -43,6 +43,7 @@ func TestPlanFromResourceKinds(t *testing.T) {
 		{name: "unknown inferred", url: "https://go.dev/doc", wantKind: KindOther},
 		{name: "youtube kind on other site", kind: "youtube", url: "https://vimeo.com/1", wantErr: true},
 		{name: "bad kind", kind: "book", url: "https://x.com", wantErr: true},
+		{name: "file kind needs an upload", kind: "file", url: "https://x.com/a.pdf", wantErr: true},
 		{name: "no scheme", url: "www.udemy.com/course/go", wantErr: true},
 		{name: "javascript", url: "javascript:alert(1)", wantErr: true},
 		{name: "empty", url: "  ", wantErr: true},

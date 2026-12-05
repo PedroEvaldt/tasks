@@ -20,6 +20,11 @@ type ActivityEvent struct {
 	CreatedAt  time.Time
 }
 
+type DeletedFile struct {
+	FileKey   string
+	DeletedAt time.Time
+}
+
 type DigestLog struct {
 	Day       time.Time
 	SentAt    *time.Time
@@ -50,6 +55,10 @@ type Resource struct {
 	ProgressSeq     *int64
 	NoteSession     *string
 	NoteSeq         *int64
+	FileKey         *string
+	FileName        *string
+	FileType        *string
+	FileSize        *int64
 }
 
 type Step struct {

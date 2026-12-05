@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
@@ -618,15 +619,59 @@ func (s *Service) DeleteStep(ctx context.Context, stepID uuid.UUID) (uuid.UUID, 
 }
 
 // DeleteResource removes a resource and returns its step ID.
-func (s *Service) DeleteResource(ctx context.Context, resourceID uuid.UUID) (uuid.UUID, error) {
+// DeleteResource removes a resource and returns it, so the caller can also
+// remove its stored file (FileKey) once the row is gone.
+func (s *Service) DeleteResource(ctx context.Context, resourceID uuid.UUID) (Resource, error) {
 	row, err := s.q.GetResource(ctx, resourceID)
 	if err != nil {
-		return uuid.Nil, notFound(err)
+		return Resource{}, notFound(err)
 	}
 	if _, err := s.q.DeleteResource(ctx, resourceID); err != nil {
-		return uuid.Nil, fmt.Errorf("delete resource: %w", err)
+		return Resource{}, fmt.Errorf("delete resource: %w", err)
 	}
-	return row.Resource.StepID, nil
+	return toResource(row.Resource), nil
+}
+
+// AddFileResource attaches a stored file to a step. The caller wrote the file
+// first and removes it again if this fails.
+func (s *Service) AddFileResource(ctx context.Context, stepID uuid.UUID, title string, f FileInput) (Resource, error) {
+	var p problems
+	title = checkText(&p, "", "título", title, false, maxTitleLen)
+	if f.Key == "" || f.Name == "" || f.Type == "" || f.Size < 0 {
+		p.add("", "arquivo inválido")
+	}
+	if err := p.err(); err != nil {
+		return Resource{}, err
+	}
+	if title == "" {
+		title = strings.TrimSuffix(f.Name, filepath.Ext(f.Name))
+	}
+	var res dbq.Resource
+	err := s.inTx(ctx, func(q *dbq.Queries) error {
+		row, err := lockedStep(ctx, q, stepID)
+		if err != nil {
+			return err
+		}
+		slot, err := q.NextResourcePosition(ctx, stepID)
+		if err != nil {
+			return fmt.Errorf("next resource position: %w", err)
+		}
+		if slot.Count >= maxResPerStep {
+			return tooMany("no máximo %d recursos por passo", maxResPerStep)
+		}
+		res, err = q.InsertFileResource(ctx, dbq.InsertFileResourceParams{
+			StepID: stepID, Position: slot.NextPosition, Title: truncate(title, maxTitleLen),
+			FileKey: &f.Key, FileName: &f.Name, FileType: &f.Type, FileSize: &f.Size,
+		})
+		if err != nil {
+			return fmt.Errorf("insert file resource: %w", err)
+		}
+		return s.activity(ctx, q, row.TrackID, &stepID, &res.ID, "resource_added", map[string]any{"file": f.Name})
+	})
+	if err != nil {
+		return Resource{}, err
+	}
+	return toResource(res), nil
 }
 
 // MoveModule swaps a module with its neighbour and returns its track ID.

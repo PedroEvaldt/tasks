@@ -165,6 +165,9 @@ func planFromResource(p *problems, label string, in ResourceInput) (planResource
 
 	switch pr.kind {
 	case "", KindYouTube, KindCourse, KindArticle, KindOther:
+	case KindFile:
+		p.add(label, "arquivos só entram por upload na página do passo")
+		return pr, nil
 	default:
 		p.add(label, "tipo %q inválido (use youtube, course, article ou other)", pr.kind)
 		return pr, nil

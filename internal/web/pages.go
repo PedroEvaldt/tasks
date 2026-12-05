@@ -51,6 +51,8 @@ type trackData struct {
 	Prev, Next *track.Step
 	// StepNumber is the selected step's position in the whole track (1-based).
 	StepNumber int
+	// MaxUploadMB is shown next to the file picker.
+	MaxUploadMB int64
 }
 
 func urlQueryEscape(s string) string { return url.QueryEscape(s) }
@@ -144,7 +146,7 @@ func (s *Server) trackPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err, "/")
 		return
 	}
-	data := trackData{base: s.page(w, r, d.Title, ""), Detail: d}
+	data := trackData{base: s.page(w, r, d.Title, ""), Detail: d, MaxUploadMB: s.maxFile >> 20}
 
 	// Open the requested step, else the current one, else the first.
 	var selected uuid.UUID

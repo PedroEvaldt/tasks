@@ -316,7 +316,63 @@ func toResource(r dbq.Resource) Resource {
 		d := int(*r.DurationSeconds)
 		out.DurationSeconds = &d
 	}
+	if r.FileKey != nil {
+		out.FileKey = *r.FileKey
+	}
+	if r.FileName != nil {
+		out.FileName = *r.FileName
+	}
+	if r.FileType != nil {
+		out.FileType = *r.FileType
+	}
+	if r.FileSize != nil {
+		out.FileSize = *r.FileSize
+	}
 	return out
+}
+
+// GetResource returns one resource.
+func (s *Service) GetResource(ctx context.Context, id uuid.UUID) (Resource, error) {
+	row, err := s.q.GetResource(ctx, id)
+	if err != nil {
+		return Resource{}, notFound(err)
+	}
+	return toResource(row.Resource), nil
+}
+
+// FileKeysInUse lists the stored files that some resource points at.
+func (s *Service) FileKeysInUse(ctx context.Context) (map[string]bool, error) {
+	keys, err := s.q.ListFileKeys(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list file keys: %w", err)
+	}
+	out := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		out[k] = true
+	}
+	return out, nil
+}
+
+// DeletedFiles returns when each recently deleted file resource was deleted
+// (recorded by a database trigger, cascades included).
+func (s *Service) DeletedFiles(ctx context.Context) (map[string]time.Time, error) {
+	rows, err := s.q.ListDeletedFiles(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list deleted files: %w", err)
+	}
+	out := make(map[string]time.Time, len(rows))
+	for _, r := range rows {
+		out[r.FileKey] = r.DeletedAt
+	}
+	return out, nil
+}
+
+// ForgetDeletedFiles drops the records of files deleted before the given time.
+func (s *Service) ForgetDeletedFiles(ctx context.Context, before time.Time) error {
+	if err := s.q.ForgetDeletedFiles(ctx, before); err != nil {
+		return fmt.Errorf("forget deleted files: %w", err)
+	}
+	return nil
 }
 
 // digestLease is how long a claim stays valid without being marked sent.

@@ -37,6 +37,10 @@ type Config struct {
 
 	// YouTubeCheck turns the oEmbed lookup of YouTube links on or off.
 	YouTubeCheck bool
+
+	// FilesDir holds uploaded files; MaxUploadBytes caps each one.
+	FilesDir       string
+	MaxUploadBytes int64
 }
 
 const minSecretLen = 32
@@ -62,6 +66,7 @@ func Load(getenv func(string) string) (Config, error) {
 		MCPToken:          getenv("MCP_TOKEN"),
 		APIToken:          getenv("API_TOKEN"),
 		DiscordWebhookURL: get("DISCORD_WEBHOOK_URL", ""),
+		FilesDir:          get("FILES_DIR", "data/files"),
 	}
 
 	if cfg.DatabaseURL == "" {
@@ -104,6 +109,12 @@ func Load(getenv func(string) string) (Config, error) {
 		problems = append(problems, "STALE_DAYS must be a number between 1 and 365")
 	}
 	cfg.StaleAfter = time.Duration(staleDays) * 24 * time.Hour
+
+	uploadMB, err := strconv.Atoi(get("MAX_UPLOAD_MB", "50"))
+	if err != nil || uploadMB < 1 || uploadMB > 1024 {
+		problems = append(problems, "MAX_UPLOAD_MB must be a number between 1 and 1024")
+	}
+	cfg.MaxUploadBytes = int64(uploadMB) << 20
 
 	cfg.DigestHour, err = strconv.Atoi(get("DIGEST_HOUR", "9"))
 	if err != nil || cfg.DigestHour < 0 || cfg.DigestHour > 23 {

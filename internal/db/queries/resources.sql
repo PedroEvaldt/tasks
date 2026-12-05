@@ -70,3 +70,20 @@ SELECT * FROM resources WHERE step_id = $1 AND position < $2 ORDER BY position D
 
 -- name: NextResource :one
 SELECT * FROM resources WHERE step_id = $1 AND position > $2 ORDER BY position ASC LIMIT 1;
+
+-- name: InsertFileResource :one
+INSERT INTO resources (step_id, position, kind, url, title, link_status, file_key, file_name, file_type, file_size)
+VALUES (sqlc.arg('step_id'), sqlc.arg('position'), 'file', '', sqlc.arg('title'), 'ok',
+        sqlc.arg('file_key'), sqlc.arg('file_name'), sqlc.arg('file_type'), sqlc.arg('file_size'))
+RETURNING *;
+
+-- name: ListFileKeys :many
+-- Every file a resource points at, for sweeping orphans off the disk.
+SELECT file_key::text FROM resources WHERE file_key IS NOT NULL;
+
+-- name: ListDeletedFiles :many
+SELECT file_key, deleted_at FROM deleted_files;
+
+-- name: ForgetDeletedFiles :exec
+-- Rows older than the retention: their files are gone (or will be on this sweep).
+DELETE FROM deleted_files WHERE deleted_at < sqlc.arg('before');

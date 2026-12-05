@@ -2,12 +2,16 @@ package mcpserver
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/PedroEvaldt/tasks/internal/files"
 	"github.com/PedroEvaldt/tasks/internal/track"
 )
 
@@ -30,6 +34,9 @@ type resourceOut struct {
 	DurationSeconds int    `json:"duration_seconds,omitempty"`
 	ProgressNote    string `json:"progress_note,omitempty" jsonschema:"free-form course progress, e.g. module 3/12"`
 	Completed       bool   `json:"completed"`
+	FileName        string `json:"file_name,omitempty" jsonschema:"for kind file: the stored file's name"`
+	FileType        string `json:"file_type,omitempty"`
+	FileSize        int64  `json:"file_size,omitempty"`
 }
 
 type trackSummary struct {
@@ -65,13 +72,13 @@ type noteOut struct {
 	CreatedAt string `json:"created_at"`
 }
 
-func toStepOut(st track.Step) stepOut {
+func (t *tools) toStepOut(st track.Step) stepOut {
 	out := stepOut{
 		ID: st.ID.String(), Title: st.Title, Description: st.Description, Status: st.Status,
 		Notes: st.Notes, Current: st.Current, Resources: []resourceOut{}, ClaudeNotes: []noteOut{},
 	}
 	for _, r := range st.Resources {
-		out.Resources = append(out.Resources, toResourceOut(r))
+		out.Resources = append(out.Resources, t.toResourceOut(r))
 	}
 	for _, n := range st.ClaudeNotes {
 		out.ClaudeNotes = append(out.ClaudeNotes, noteOut{ID: n.ID.String(), Body: n.Body, CreatedAt: n.CreatedAt.UTC().Format(time.RFC3339)})
@@ -92,13 +99,19 @@ type trackOut struct {
 	Modules     []moduleOut  `json:"modules"`
 }
 
-func toResourceOut(r track.Resource) resourceOut {
+func (t *tools) toResourceOut(r track.Resource) resourceOut {
 	out := resourceOut{
 		ID: r.ID.String(), Kind: r.Kind, URL: r.URL, Title: r.Title, LinkStatus: r.LinkStatus,
 		PositionSeconds: r.PositionSeconds, ProgressNote: r.ProgressNote, Completed: r.CompletedAt != nil,
 	}
 	if r.DurationSeconds != nil {
 		out.DurationSeconds = *r.DurationSeconds
+	}
+	if r.Kind == track.KindFile {
+		out.URL = t.ui + "/files/" + r.ID.String()
+		out.FileName = r.FileName
+		out.FileType = r.FileType
+		out.FileSize = r.FileSize
 	}
 	return out
 }
@@ -114,7 +127,7 @@ func (t *tools) summary(tr track.Track, p track.Progress, next *track.Resource) 
 		s.CurrentStep = &stepRef{ID: p.CurrentStep.ID.String(), Title: p.CurrentStep.Title, Module: p.CurrentStep.ModuleTitle}
 	}
 	if next != nil {
-		r := toResourceOut(*next)
+		r := t.toResourceOut(*next)
 		s.NextResource = &r
 	}
 	return s
@@ -171,7 +184,7 @@ func (t *tools) detail(ctx context.Context, ref string) (trackOut, error) {
 					next = &r
 				}
 			}
-			mo.Steps = append(mo.Steps, toStepOut(st))
+			mo.Steps = append(mo.Steps, t.toStepOut(st))
 		}
 		out.Modules = append(out.Modules, mo)
 	}
@@ -240,11 +253,15 @@ func (t *tools) addSteps(ctx context.Context, _ *mcp.CallToolRequest, in addStep
 // add_resource
 
 type addResourceIn struct {
-	StepID string `json:"step_id" jsonschema:"step id from get_track"`
-	Kind   string `json:"kind,omitempty" jsonschema:"one of youtube, course, article, other; inferred from the URL when empty"`
-	URL    string `json:"url" jsonschema:"http(s) link; for youtube a single video"`
-	Title  string `json:"title,omitempty"`
+	StepID  string `json:"step_id" jsonschema:"step id from get_track"`
+	Kind    string `json:"kind,omitempty" jsonschema:"one of youtube, course, article, other; inferred from the URL when empty"`
+	URL     string `json:"url,omitempty" jsonschema:"http(s) link; for youtube a single video. Leave empty when sending content"`
+	Title   string `json:"title,omitempty"`
+	Content string `json:"content,omitempty" jsonschema:"Markdown text saved as a .md file material instead of a link: summaries, cheat sheets, exercise lists. Send it with a title and without url"`
 }
+
+// maxMarkdownBytes caps a Markdown material written by Claude.
+const maxMarkdownBytes = 256 << 10
 
 type addResourceOut struct {
 	Resource resourceOut `json:"resource"`
@@ -256,11 +273,44 @@ func (t *tools) addResource(ctx context.Context, _ *mcp.CallToolRequest, in addR
 	if err != nil {
 		return nil, addResourceOut{}, err
 	}
-	res, warnings, err := t.svc.AddResource(ctx, stepID, track.ResourceInput{Kind: in.Kind, URL: in.URL, Title: in.Title})
+	content, url := strings.TrimSpace(in.Content), strings.TrimSpace(in.URL)
+	switch {
+	case content != "" && url != "":
+		return nil, addResourceOut{}, t.toolError(&track.ValidationError{Problems: []string{"envie url ou content, não os dois"}}, "passo")
+	case content != "":
+		return t.addMarkdown(ctx, stepID, in.Title, content)
+	}
+	res, warnings, err := t.svc.AddResource(ctx, stepID, track.ResourceInput{Kind: in.Kind, URL: url, Title: in.Title})
 	if err != nil {
 		return nil, addResourceOut{}, t.toolError(err, "passo")
 	}
-	return nil, addResourceOut{Resource: toResourceOut(res), Warnings: warnings}, nil
+	return nil, addResourceOut{Resource: t.toResourceOut(res), Warnings: warnings}, nil
+}
+
+// addMarkdown stores content as a .md file and attaches it to the step.
+func (t *tools) addMarkdown(ctx context.Context, stepID uuid.UUID, title, content string) (*mcp.CallToolResult, addResourceOut, error) {
+	if t.files == nil {
+		return nil, addResourceOut{}, errors.New("este servidor não guarda arquivos")
+	}
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return nil, addResourceOut{}, t.toolError(&track.ValidationError{Problems: []string{"informe um title para o material"}}, "passo")
+	}
+	saved, err := t.files.SaveMarkdown(content, maxMarkdownBytes)
+	switch {
+	case errors.Is(err, files.ErrTooLarge):
+		return nil, addResourceOut{}, t.toolError(&track.ValidationError{Problems: []string{fmt.Sprintf("content passa de %d KB", maxMarkdownBytes>>10)}}, "passo")
+	case err != nil:
+		return nil, addResourceOut{}, t.toolError(&track.ValidationError{Problems: []string{"content precisa ser texto UTF-8 não vazio"}}, "passo")
+	}
+	res, err := t.svc.AddFileResource(ctx, stepID, title, track.FileInput{
+		Key: saved.Key, Name: files.CleanName(title) + ".md", Type: saved.Type.MIME, Size: saved.Size,
+	})
+	if err != nil {
+		_ = t.files.Remove(saved.Key)
+		return nil, addResourceOut{}, t.toolError(err, "passo")
+	}
+	return nil, addResourceOut{Resource: t.toResourceOut(res)}, nil
 }
 
 // update_step
@@ -314,7 +364,7 @@ func (t *tools) updateStep(ctx context.Context, _ *mcp.CallToolRequest, in updat
 	if err != nil {
 		return nil, updateStepOut{}, t.toolError(err, "trilha")
 	}
-	return nil, updateStepOut{Step: toStepOut(sd.Step), TrackStatus: tr.Status, URL: t.trackURL(tr.Slug)}, nil
+	return nil, updateStepOut{Step: t.toStepOut(sd.Step), TrackStatus: tr.Status, URL: t.trackURL(tr.Slug)}, nil
 }
 
 // update_track

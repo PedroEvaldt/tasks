@@ -24,8 +24,18 @@ func (q *Queries) DeleteResource(ctx context.Context, id uuid.UUID) (int64, erro
 	return result.RowsAffected(), nil
 }
 
+const forgetDeletedFiles = `-- name: ForgetDeletedFiles :exec
+DELETE FROM deleted_files WHERE deleted_at < $1
+`
+
+// Rows older than the retention: their files are gone (or will be on this sweep).
+func (q *Queries) ForgetDeletedFiles(ctx context.Context, before time.Time) error {
+	_, err := q.db.Exec(ctx, forgetDeletedFiles, before)
+	return err
+}
+
 const getResource = `-- name: GetResource :one
-SELECT resources.id, resources.step_id, resources.position, resources.kind, resources.url, resources.title, resources.youtube_id, resources.duration_seconds, resources.position_seconds, resources.progress_note, resources.link_status, resources.completed_at, resources.progress_session, resources.progress_seq, resources.note_session, resources.note_seq, modules.track_id
+SELECT resources.id, resources.step_id, resources.position, resources.kind, resources.url, resources.title, resources.youtube_id, resources.duration_seconds, resources.position_seconds, resources.progress_note, resources.link_status, resources.completed_at, resources.progress_session, resources.progress_seq, resources.note_session, resources.note_seq, resources.file_key, resources.file_name, resources.file_type, resources.file_size, modules.track_id
 FROM resources
 JOIN steps ON steps.id = resources.step_id
 JOIN modules ON modules.id = steps.module_id
@@ -57,7 +67,64 @@ func (q *Queries) GetResource(ctx context.Context, id uuid.UUID) (GetResourceRow
 		&i.Resource.ProgressSeq,
 		&i.Resource.NoteSession,
 		&i.Resource.NoteSeq,
+		&i.Resource.FileKey,
+		&i.Resource.FileName,
+		&i.Resource.FileType,
+		&i.Resource.FileSize,
 		&i.TrackID,
+	)
+	return i, err
+}
+
+const insertFileResource = `-- name: InsertFileResource :one
+INSERT INTO resources (step_id, position, kind, url, title, link_status, file_key, file_name, file_type, file_size)
+VALUES ($1, $2, 'file', '', $3, 'ok',
+        $4, $5, $6, $7)
+RETURNING id, step_id, position, kind, url, title, youtube_id, duration_seconds, position_seconds, progress_note, link_status, completed_at, progress_session, progress_seq, note_session, note_seq, file_key, file_name, file_type, file_size
+`
+
+type InsertFileResourceParams struct {
+	StepID   uuid.UUID
+	Position int32
+	Title    string
+	FileKey  *string
+	FileName *string
+	FileType *string
+	FileSize *int64
+}
+
+func (q *Queries) InsertFileResource(ctx context.Context, arg InsertFileResourceParams) (Resource, error) {
+	row := q.db.QueryRow(ctx, insertFileResource,
+		arg.StepID,
+		arg.Position,
+		arg.Title,
+		arg.FileKey,
+		arg.FileName,
+		arg.FileType,
+		arg.FileSize,
+	)
+	var i Resource
+	err := row.Scan(
+		&i.ID,
+		&i.StepID,
+		&i.Position,
+		&i.Kind,
+		&i.Url,
+		&i.Title,
+		&i.YoutubeID,
+		&i.DurationSeconds,
+		&i.PositionSeconds,
+		&i.ProgressNote,
+		&i.LinkStatus,
+		&i.CompletedAt,
+		&i.ProgressSession,
+		&i.ProgressSeq,
+		&i.NoteSession,
+		&i.NoteSeq,
+		&i.FileKey,
+		&i.FileName,
+		&i.FileType,
+		&i.FileSize,
 	)
 	return i, err
 }
@@ -65,7 +132,7 @@ func (q *Queries) GetResource(ctx context.Context, id uuid.UUID) (GetResourceRow
 const insertResource = `-- name: InsertResource :one
 INSERT INTO resources (step_id, position, kind, url, title, youtube_id, link_status)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, step_id, position, kind, url, title, youtube_id, duration_seconds, position_seconds, progress_note, link_status, completed_at, progress_session, progress_seq, note_session, note_seq
+RETURNING id, step_id, position, kind, url, title, youtube_id, duration_seconds, position_seconds, progress_note, link_status, completed_at, progress_session, progress_seq, note_session, note_seq, file_key, file_name, file_type, file_size
 `
 
 type InsertResourceParams struct {
@@ -106,12 +173,65 @@ func (q *Queries) InsertResource(ctx context.Context, arg InsertResourceParams) 
 		&i.ProgressSeq,
 		&i.NoteSession,
 		&i.NoteSeq,
+		&i.FileKey,
+		&i.FileName,
+		&i.FileType,
+		&i.FileSize,
 	)
 	return i, err
 }
 
+const listDeletedFiles = `-- name: ListDeletedFiles :many
+SELECT file_key, deleted_at FROM deleted_files
+`
+
+func (q *Queries) ListDeletedFiles(ctx context.Context) ([]DeletedFile, error) {
+	rows, err := q.db.Query(ctx, listDeletedFiles)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeletedFile
+	for rows.Next() {
+		var i DeletedFile
+		if err := rows.Scan(&i.FileKey, &i.DeletedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFileKeys = `-- name: ListFileKeys :many
+SELECT file_key::text FROM resources WHERE file_key IS NOT NULL
+`
+
+// Every file a resource points at, for sweeping orphans off the disk.
+func (q *Queries) ListFileKeys(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, listFileKeys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var file_key string
+		if err := rows.Scan(&file_key); err != nil {
+			return nil, err
+		}
+		items = append(items, file_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listResourcesBySteps = `-- name: ListResourcesBySteps :many
-SELECT id, step_id, position, kind, url, title, youtube_id, duration_seconds, position_seconds, progress_note, link_status, completed_at, progress_session, progress_seq, note_session, note_seq FROM resources WHERE step_id = ANY($1::uuid[]) ORDER BY step_id, position
+SELECT id, step_id, position, kind, url, title, youtube_id, duration_seconds, position_seconds, progress_note, link_status, completed_at, progress_session, progress_seq, note_session, note_seq, file_key, file_name, file_type, file_size FROM resources WHERE step_id = ANY($1::uuid[]) ORDER BY step_id, position
 `
 
 func (q *Queries) ListResourcesBySteps(ctx context.Context, stepIds []uuid.UUID) ([]Resource, error) {
@@ -140,6 +260,10 @@ func (q *Queries) ListResourcesBySteps(ctx context.Context, stepIds []uuid.UUID)
 			&i.ProgressSeq,
 			&i.NoteSession,
 			&i.NoteSeq,
+			&i.FileKey,
+			&i.FileName,
+			&i.FileType,
+			&i.FileSize,
 		); err != nil {
 			return nil, err
 		}
@@ -152,7 +276,7 @@ func (q *Queries) ListResourcesBySteps(ctx context.Context, stepIds []uuid.UUID)
 }
 
 const listResourcesByTrack = `-- name: ListResourcesByTrack :many
-SELECT resources.id, resources.step_id, resources.position, resources.kind, resources.url, resources.title, resources.youtube_id, resources.duration_seconds, resources.position_seconds, resources.progress_note, resources.link_status, resources.completed_at, resources.progress_session, resources.progress_seq, resources.note_session, resources.note_seq
+SELECT resources.id, resources.step_id, resources.position, resources.kind, resources.url, resources.title, resources.youtube_id, resources.duration_seconds, resources.position_seconds, resources.progress_note, resources.link_status, resources.completed_at, resources.progress_session, resources.progress_seq, resources.note_session, resources.note_seq, resources.file_key, resources.file_name, resources.file_type, resources.file_size
 FROM resources
 JOIN steps ON steps.id = resources.step_id
 JOIN modules ON modules.id = steps.module_id
@@ -186,6 +310,10 @@ func (q *Queries) ListResourcesByTrack(ctx context.Context, trackID uuid.UUID) (
 			&i.ProgressSeq,
 			&i.NoteSession,
 			&i.NoteSeq,
+			&i.FileKey,
+			&i.FileName,
+			&i.FileType,
+			&i.FileSize,
 		); err != nil {
 			return nil, err
 		}
@@ -198,7 +326,7 @@ func (q *Queries) ListResourcesByTrack(ctx context.Context, trackID uuid.UUID) (
 }
 
 const nextResource = `-- name: NextResource :one
-SELECT id, step_id, position, kind, url, title, youtube_id, duration_seconds, position_seconds, progress_note, link_status, completed_at, progress_session, progress_seq, note_session, note_seq FROM resources WHERE step_id = $1 AND position > $2 ORDER BY position ASC LIMIT 1
+SELECT id, step_id, position, kind, url, title, youtube_id, duration_seconds, position_seconds, progress_note, link_status, completed_at, progress_session, progress_seq, note_session, note_seq, file_key, file_name, file_type, file_size FROM resources WHERE step_id = $1 AND position > $2 ORDER BY position ASC LIMIT 1
 `
 
 type NextResourceParams struct {
@@ -226,6 +354,10 @@ func (q *Queries) NextResource(ctx context.Context, arg NextResourceParams) (Res
 		&i.ProgressSeq,
 		&i.NoteSession,
 		&i.NoteSeq,
+		&i.FileKey,
+		&i.FileName,
+		&i.FileType,
+		&i.FileSize,
 	)
 	return i, err
 }
@@ -248,7 +380,7 @@ func (q *Queries) NextResourcePosition(ctx context.Context, stepID uuid.UUID) (N
 }
 
 const prevResource = `-- name: PrevResource :one
-SELECT id, step_id, position, kind, url, title, youtube_id, duration_seconds, position_seconds, progress_note, link_status, completed_at, progress_session, progress_seq, note_session, note_seq FROM resources WHERE step_id = $1 AND position < $2 ORDER BY position DESC LIMIT 1
+SELECT id, step_id, position, kind, url, title, youtube_id, duration_seconds, position_seconds, progress_note, link_status, completed_at, progress_session, progress_seq, note_session, note_seq, file_key, file_name, file_type, file_size FROM resources WHERE step_id = $1 AND position < $2 ORDER BY position DESC LIMIT 1
 `
 
 type PrevResourceParams struct {
@@ -276,6 +408,10 @@ func (q *Queries) PrevResource(ctx context.Context, arg PrevResourceParams) (Res
 		&i.ProgressSeq,
 		&i.NoteSession,
 		&i.NoteSeq,
+		&i.FileKey,
+		&i.FileName,
+		&i.FileType,
+		&i.FileSize,
 	)
 	return i, err
 }
@@ -306,7 +442,7 @@ UPDATE resources SET
         ELSE NULL
     END
 WHERE id = $7
-RETURNING id, step_id, position, kind, url, title, youtube_id, duration_seconds, position_seconds, progress_note, link_status, completed_at, progress_session, progress_seq, note_session, note_seq
+RETURNING id, step_id, position, kind, url, title, youtube_id, duration_seconds, position_seconds, progress_note, link_status, completed_at, progress_session, progress_seq, note_session, note_seq, file_key, file_name, file_type, file_size
 `
 
 type UpdateResourceParams struct {
@@ -347,6 +483,10 @@ func (q *Queries) UpdateResource(ctx context.Context, arg UpdateResourceParams) 
 		&i.ProgressSeq,
 		&i.NoteSession,
 		&i.NoteSeq,
+		&i.FileKey,
+		&i.FileName,
+		&i.FileType,
+		&i.FileSize,
 	)
 	return i, err
 }
@@ -365,7 +505,7 @@ WHERE id = $7
        OR progress_session IS DISTINCT FROM $5::text
        OR progress_seq IS NULL
        OR progress_seq < $6::bigint)
-RETURNING id, step_id, position, kind, url, title, youtube_id, duration_seconds, position_seconds, progress_note, link_status, completed_at, progress_session, progress_seq, note_session, note_seq
+RETURNING id, step_id, position, kind, url, title, youtube_id, duration_seconds, position_seconds, progress_note, link_status, completed_at, progress_session, progress_seq, note_session, note_seq, file_key, file_name, file_type, file_size
 `
 
 type UpdateResourceProgressParams struct {
@@ -410,6 +550,10 @@ func (q *Queries) UpdateResourceProgress(ctx context.Context, arg UpdateResource
 		&i.ProgressSeq,
 		&i.NoteSession,
 		&i.NoteSeq,
+		&i.FileKey,
+		&i.FileName,
+		&i.FileType,
+		&i.FileSize,
 	)
 	return i, err
 }

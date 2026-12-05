@@ -12,6 +12,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/PedroEvaldt/tasks/internal/files"
 	"github.com/PedroEvaldt/tasks/internal/testutil"
 	"github.com/PedroEvaldt/tasks/internal/track"
 	"github.com/PedroEvaldt/tasks/internal/youtube"
@@ -31,8 +32,12 @@ func newSession(t *testing.T) *mcp.ClientSession {
 	pool := testutil.NewPool(t)
 	svc := track.NewService(pool, track.Options{Videos: knownVideos{"aaaaaaaaaaa": "Modelo OSI"}})
 	day := time.Date(2026, 12, 4, 15, 0, 0, 0, time.UTC)
+	store, err := files.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	srv := httptest.NewServer(Handler(Options{
-		Service: svc, Token: testToken, PublicUIURL: "http://trilhas.test/", Now: func() time.Time { return day },
+		Service: svc, Token: testToken, PublicUIURL: "http://trilhas.test/", Files: store, Now: func() time.Time { return day },
 	}))
 	t.Cleanup(srv.Close)
 	session, err := connect(t, srv.URL+"/mcp", testToken)
@@ -137,6 +142,23 @@ func TestClaudeCreatesAndFollowsATrack(t *testing.T) {
 	}
 	if res := call(t, s, "update_step", map[string]any{"step_id": osi.ID}, nil); !res.IsError || !strings.Contains(errorText(res), "description") {
 		t.Errorf("an update with nothing to change must fail: %s", errorText(res))
+	}
+
+	// Claude writes a Markdown material: it becomes a .md file on the step.
+	var mdRes addResourceOut
+	res = call(t, s, "add_resource", map[string]any{"step_id": osi.ID, "title": "Resumo do modelo OSI", "content": "<details>\n\n# Camadas\n\n1. Física"}, &mdRes)
+	if res.IsError {
+		t.Fatalf("markdown material: %s", errorText(res))
+	}
+	if mdRes.Resource.Kind != "file" || mdRes.Resource.FileName != "Resumo do modelo OSI.md" ||
+		!strings.HasPrefix(mdRes.Resource.URL, "http://trilhas.test/files/") {
+		t.Errorf("markdown material = %+v", mdRes.Resource)
+	}
+	if res := call(t, s, "add_resource", map[string]any{"step_id": osi.ID, "title": "x", "content": "a", "url": "https://go.dev"}, nil); !res.IsError {
+		t.Error("url and content together must fail")
+	}
+	if res := call(t, s, "add_resource", map[string]any{"step_id": osi.ID, "content": "sem título"}, nil); !res.IsError {
+		t.Error("content without title must fail")
 	}
 
 	// Steps appended to a new module.

@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/PedroEvaldt/tasks/internal/files"
 	"github.com/PedroEvaldt/tasks/internal/track"
 )
 
@@ -29,6 +30,10 @@ type Options struct {
 	APIToken string
 	// PublicURL is the UI's base URL, returned in API answers.
 	PublicURL string
+	// Files stores uploaded materials; nil turns uploads off.
+	Files *files.Store
+	// MaxUploadBytes caps each uploaded file.
+	MaxUploadBytes int64
 	// Location is the user's timezone for times shown on the page.
 	Location *time.Location
 	// Now defaults to time.Now.
@@ -47,6 +52,8 @@ type Server struct {
 	apiToken [32]byte
 	apiOn    bool
 	public   string
+	files    *files.Store
+	maxFile  int64
 }
 
 // New parses the templates and builds the server.
@@ -62,6 +69,9 @@ func New(opts Options) (*Server, error) {
 	}
 	if opts.Location == nil {
 		opts.Location = time.UTC
+	}
+	if opts.MaxUploadBytes <= 0 {
+		opts.MaxUploadBytes = 50 << 20
 	}
 	version, err := staticVersion()
 	if err != nil {
@@ -82,6 +92,8 @@ func New(opts Options) (*Server, error) {
 		apiToken: sha256.Sum256([]byte(opts.APIToken)),
 		apiOn:    opts.APIToken != "",
 		public:   strings.TrimRight(opts.PublicURL, "/"),
+		files:    opts.Files,
+		maxFile:  opts.MaxUploadBytes,
 	}, nil
 }
 
@@ -130,10 +142,13 @@ func (s *Server) Handler() http.Handler {
 	private.HandleFunc("POST /resources/{id}/progress", s.videoProgress)
 	private.HandleFunc("POST /resources/{id}/move", s.moveResource)
 	private.HandleFunc("POST /resources/{id}/delete", s.deleteResource)
+	private.HandleFunc("POST /steps/{id}/files", s.uploadFiles)
+	private.HandleFunc("GET /files/{id}", s.serveFile)
+	private.HandleFunc("GET /resources/{id}/preview", s.previewResource)
 	open.Handle("/", s.requireLogin(private))
 
 	cop := http.NewCrossOriginProtection()
-	return securityHeaders(cop.Handler(limitBody(open)))
+	return securityHeaders(cop.Handler(s.limitBody(open)))
 }
 
 func (s *Server) requireLogin(next http.Handler) http.Handler {
@@ -154,7 +169,7 @@ func (s *Server) requireLogin(next http.Handler) http.Handler {
 // API needs. There are no inline scripts or styles.
 const contentSecurityPolicy = "default-src 'self'; " +
 	"script-src 'self' https://www.youtube.com https://s.ytimg.com; " +
-	"frame-src https://www.youtube.com https://www.youtube-nocookie.com; " +
+	"frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com; " +
 	"img-src 'self' https://i.ytimg.com data:; " +
 	"style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
@@ -171,9 +186,15 @@ func securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-func limitBody(next http.Handler) http.Handler {
+// limitBody caps request bodies at 1 MiB, except uploads, which get room
+// for maxUploadFiles files of the configured size.
+func (s *Server) limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+		limit := int64(maxFormBytes)
+		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/steps/") && strings.HasSuffix(r.URL.Path, "/files") {
+			limit = s.maxFile*maxUploadFiles + maxFormBytes
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)
 	})
 }

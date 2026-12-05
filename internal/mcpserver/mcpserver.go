@@ -19,6 +19,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/PedroEvaldt/tasks/internal/files"
 	"github.com/PedroEvaldt/tasks/internal/track"
 )
 
@@ -31,6 +32,7 @@ const Instructions = `Trilhas keeps the user's learning tracks (study plans) and
 - When the user reports progress ("terminei", "pulei", "comecei"), call update_step.
 - Step descriptions and notes are rendered as Markdown (lists, **bold**, inline code, code blocks, links). Put what to study and how — guides, step-by-step instructions, commands — in the step description (update_step with description, which replaces it; read the current one with get_track first and keep what still matters). Use append_note only for short records of what the user learned or decided: each one is saved as a separate, dated Claude note, and the user's own notes are never changed.
 - Never invent ids: take them from list_tracks or get_track. Always give the user the url of the track you touched.
+- Materials can also be Markdown documents you write: add_resource with title and content (no url) saves a .md file the user reads on the track page. The user can upload PDFs and other files there; those show up as kind "file".
 - Deleting is only possible in the web UI.`
 
 // Options configure the MCP endpoint.
@@ -41,22 +43,25 @@ type Options struct {
 	// PublicUIURL is used to build the links returned to Claude.
 	PublicUIURL string
 	Logger      *slog.Logger
+	// Files stores Markdown materials sent with add_resource content.
+	Files *files.Store
 	// Now defaults to time.Now; used to date appended notes.
 	Now      func() time.Time
 	Location *time.Location
 }
 
 type tools struct {
-	svc  *track.Service
-	ui   string
-	now  func() time.Time
-	loc  *time.Location
-	logs *slog.Logger
+	svc   *track.Service
+	files *files.Store
+	ui    string
+	now   func() time.Time
+	loc   *time.Location
+	logs  *slog.Logger
 }
 
 // NewServer builds the MCP server with every tool registered.
 func NewServer(opts Options) *mcp.Server {
-	t := &tools{svc: opts.Service, ui: strings.TrimRight(opts.PublicUIURL, "/"), now: opts.Now, loc: opts.Location, logs: opts.Logger}
+	t := &tools{svc: opts.Service, files: opts.Files, ui: strings.TrimRight(opts.PublicUIURL, "/"), now: opts.Now, loc: opts.Location, logs: opts.Logger}
 	if t.now == nil {
 		t.now = time.Now
 	}
@@ -95,7 +100,7 @@ func NewServer(opts Options) *mcp.Server {
 	}, t.addSteps)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "add_resource",
-		Description: "Attach a link (YouTube video, course, article) to a step, e.g. to replace a broken video.",
+		Description: "Attach a material to a step: a link (YouTube video, course, article), e.g. to replace a broken video, or Markdown content saved as a .md file (summary, cheat sheet, exercises).",
 		Annotations: write,
 	}, t.addResource)
 	mcp.AddTool(s, &mcp.Tool{

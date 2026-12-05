@@ -18,6 +18,7 @@ import (
 	"github.com/PedroEvaldt/tasks/internal/config"
 	"github.com/PedroEvaldt/tasks/internal/db"
 	"github.com/PedroEvaldt/tasks/internal/db/migrations"
+	"github.com/PedroEvaldt/tasks/internal/files"
 	"github.com/PedroEvaldt/tasks/internal/mcpserver"
 	"github.com/PedroEvaldt/tasks/internal/track"
 	"github.com/PedroEvaldt/tasks/internal/web"
@@ -73,15 +74,23 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	}
 	svc := track.NewService(pool, opts)
 
+	store, err := files.NewStore(cfg.FilesDir)
+	if err != nil {
+		return err
+	}
+	go sweepFiles(ctx, svc, store, logger)
+
 	ui, err := web.New(web.Options{
-		Service:       svc,
-		Password:      cfg.UIPassword,
-		SessionSecret: cfg.SessionSecret,
-		CookieSecure:  cfg.CookieSecure,
-		APIToken:      cfg.APIToken,
-		PublicURL:     cfg.PublicUIURL,
-		Location:      cfg.Location,
-		Logger:        logger,
+		Service:        svc,
+		Password:       cfg.UIPassword,
+		SessionSecret:  cfg.SessionSecret,
+		CookieSecure:   cfg.CookieSecure,
+		APIToken:       cfg.APIToken,
+		PublicURL:      cfg.PublicUIURL,
+		Files:          store,
+		MaxUploadBytes: cfg.MaxUploadBytes,
+		Location:       cfg.Location,
+		Logger:         logger,
 	})
 	if err != nil {
 		return err
@@ -93,6 +102,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 			Service:     svc,
 			Token:       cfg.MCPToken,
 			PublicUIURL: cfg.PublicUIURL,
+			Files:       store,
 			Logger:      logger,
 			Location:    cfg.Location,
 		})))
@@ -103,6 +113,61 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 		go newDigest(cfg, svc, logger).Run(ctx)
 	}
 	return run(ctx, logger, servers)
+}
+
+// Retention of stored files no resource points at.
+const (
+	// deletedFileRetention keeps the file of a deleted material on disk for a
+	// day, so the daily backup (database dump, then files archive) never
+	// references a file that is already gone.
+	deletedFileRetention = 24 * time.Hour
+	// unusedFileRetention reclaims files that were never attached to a
+	// resource: uploads that failed half way.
+	unusedFileRetention = time.Hour
+)
+
+// sweepFiles removes stored files no resource points at any more, at
+// startup and every six hours. It is the only place files are deleted.
+func sweepFiles(ctx context.Context, svc *track.Service, store *files.Store, logger *slog.Logger) {
+	ticker := time.NewTicker(6 * time.Hour)
+	defer ticker.Stop()
+	for {
+		if err := sweepOnce(ctx, svc, store, logger, time.Now()); err != nil && ctx.Err() == nil {
+			logger.Error("sweep files", slog.Any("error", err))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func sweepOnce(ctx context.Context, svc *track.Service, store *files.Store, logger *slog.Logger, now time.Time) error {
+	inUse, err := svc.FileKeysInUse(ctx)
+	if err != nil {
+		return err
+	}
+	deleted, err := svc.DeletedFiles(ctx)
+	if err != nil {
+		return err
+	}
+	n, err := store.Sweep(func(key string, modTime time.Time) bool {
+		if inUse[key] {
+			return false
+		}
+		if at, ok := deleted[key]; ok {
+			return now.Sub(at) >= deletedFileRetention
+		}
+		return now.Sub(modTime) >= unusedFileRetention
+	}, now)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		logger.Info("removed unused files", slog.Int("count", n))
+	}
+	return svc.ForgetDeletedFiles(ctx, now.Add(-deletedFileRetention))
 }
 
 func newServer(addr string, h http.Handler) *http.Server {

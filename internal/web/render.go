@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/PedroEvaldt/tasks/internal/files"
 	"github.com/PedroEvaldt/tasks/internal/track"
 )
 
@@ -86,7 +87,7 @@ func templateFuncs(version string, now func() time.Time, loc *time.Location) tem
 		"kind": func(s string) string {
 			return map[string]string{
 				track.KindYouTube: "YouTube", track.KindCourse: "Curso",
-				track.KindArticle: "Artigo", track.KindOther: "Link",
+				track.KindArticle: "Artigo", track.KindOther: "Link", track.KindFile: "Arquivo",
 			}[s]
 		},
 		"source": func(s string) string {
@@ -106,6 +107,12 @@ func templateFuncs(version string, now func() time.Time, loc *time.Location) tem
 		"date":          func(t time.Time) string { return t.In(loc).Format("02/01/2006") },
 		"icon":          icon,
 		"markdown":      markdown,
+		"fileURL":       fileURL,
+		"humanSize":     humanSize,
+		"fileIcon":      fileIcon,
+		"fileLabel":     func(mimeType string) string { return files.TypeByMIME(mimeType).Label },
+		"canPreview":    func(mimeType string) bool { return files.TypeByMIME(mimeType).Preview != files.PreviewNone },
+		"accept":        files.Accept,
 		"notesMarkdown": notesMarkdown,
 		// dict builds a map so a template can pass several values to another.
 		"dict": func(pairs ...any) (map[string]any, error) {
@@ -129,7 +136,7 @@ func templateFuncs(version string, now func() time.Time, loc *time.Location) tem
 		"kindNoun": func(s string) string {
 			return map[string]string{
 				track.KindYouTube: "vídeo", track.KindCourse: "curso",
-				track.KindArticle: "artigo", track.KindOther: "link",
+				track.KindArticle: "artigo", track.KindOther: "link", track.KindFile: "arquivo",
 			}[s]
 		},
 		// finished counts the done or skipped steps of a module.

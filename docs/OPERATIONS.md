@@ -53,7 +53,7 @@ curl -sI https://controlplane.tailscale.com | head -1   # expect an HTTP status 
 ## 3. Configure and start
 
 ```sh
-git clone <repo> /opt/trilhas && cd /opt/trilhas
+git clone <repo> /opt/tasks && cd /opt/tasks
 cp .env.example .env
 ```
 
@@ -139,30 +139,51 @@ docker compose exec app trilhas digest --now   # send now
 
 ## 7. Backups
 
-Everything lives in the `pgdata` volume. `deploy/backup.sh` writes a
-gzipped dump to `/opt/trilhas/backups/` and keeps the last 14 days. A dump
-only gets its final name when `pg_dump` succeeded and the gzip file is
-intact, so a failed run exits with an error instead of leaving an empty
-backup. Create the folder once (cron opens the log file before the script
-runs), then run it daily from the container's crontab (`crontab -e`):
+Two things hold your data: the `pgdata` volume (tracks, progress, notes) and
+the `files` volume (uploaded PDFs, Markdown, images). `deploy/backup.sh`
+writes both to `/opt/tasks/backups/` and keeps the last 14 days, as a pair
+named by the same timestamp:
+
+- `trilhas-YYYY-MM-DD-HHMMSS.sql.gz`: database dump;
+- `trilhas-files-YYYY-MM-DD-HHMMSS.tar.gz`: the uploaded files.
+
+Both are written and checked before either gets its final name, so a
+failed run exits with an error and leaves nothing that looks like a backup. Create the folder once (cron opens the log file before the
+script runs), then run it daily from the container's crontab (`crontab -e`):
 
 ```sh
-mkdir -p /opt/trilhas/backups
+mkdir -p /opt/tasks/backups
 ```
 
 ```cron
-0 3 * * * /opt/trilhas/deploy/backup.sh >> /opt/trilhas/backups/backup.log 2>&1
+0 3 * * * /opt/tasks/deploy/backup.sh >> /opt/tasks/backups/backup.log 2>&1
 ```
 
 `BACKUP_DIR` and `BACKUP_KEEP_DAYS` change the folder and the retention.
+Deleting a material removes it from the site at once; its file stays on
+disk for a day before the app's sweep reclaims it, so a dump always finds
+the files it references in the archive taken right after it.
 Copy the backups off the container too (another disk or machine): a backup
 on the same disk does not survive losing that disk.
 
-Restore into an empty database:
+Restore a pair (same timestamp) with the app stopped, into a recreated
+empty database; the restore runs in one transaction and stops at the
+first error:
 
 ```sh
-gunzip -c backups/trilhas-2026-12-04.sql.gz | docker compose exec -T db psql -U trilhas trilhas
+cd /opt/tasks
+B=backups/trilhas-2026-12-04-030000      # the pair to restore, without extension
+docker compose stop app
+docker compose exec -T db psql -U trilhas -d postgres -v ON_ERROR_STOP=1 \
+  -c 'DROP DATABASE trilhas' -c 'CREATE DATABASE trilhas OWNER trilhas'
+gunzip -c "$B.sql.gz" | docker compose exec -T db psql -U trilhas -d trilhas -v ON_ERROR_STOP=1 --single-transaction -q
+gunzip -c "${B/trilhas-/trilhas-files-}.tar.gz" | \
+  docker compose run --rm --no-deps -T --entrypoint tar app -C /data/files -xf -
+docker compose up -d
 ```
+
+The app runs its migrations on startup; on a restored database they are
+already applied, so nothing changes.
 
 ## 8. Updating
 

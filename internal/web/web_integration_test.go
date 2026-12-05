@@ -3,6 +3,7 @@
 package web_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"mime/multipart"
@@ -13,12 +14,16 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/PedroEvaldt/tasks/internal/files"
 	"github.com/PedroEvaldt/tasks/internal/testutil"
 	"github.com/PedroEvaldt/tasks/internal/track"
 	"github.com/PedroEvaldt/tasks/internal/web"
 )
 
 const apiToken = "api-token-for-tests-0123456789abcdef"
+
+// testMaxUpload is small so the size limit is cheap to hit.
+const testMaxUpload = 64 << 10
 
 type client struct {
 	t    *testing.T
@@ -30,9 +35,14 @@ func newClient(t *testing.T) (*client, *track.Service) {
 	t.Helper()
 	pool := testutil.NewPool(t)
 	svc := track.NewService(pool, track.Options{})
+	store, err := files.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	srv, err := web.New(web.Options{
 		Service: svc, Password: "senha-boa", SessionSecret: []byte(strings.Repeat("k", 32)),
 		APIToken: apiToken, PublicURL: "http://trilhas.test",
+		Files: store, MaxUploadBytes: testMaxUpload,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -360,5 +370,121 @@ func TestClaudeNotesShowAsCards(t *testing.T) {
 	}
 	if _, body = c.get("/t/" + created.Track.Slug + "?step=" + stepID.String()); strings.Contains(body, "Notas do Claude") {
 		t.Error("note still shown after delete")
+	}
+}
+
+type upload struct{ name, content string }
+
+// postFiles sends the "Arquivo" form.
+func (c *client) postFiles(stepID, title string, ups ...upload) *http.Response {
+	c.t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	_ = mw.WriteField("title", title)
+	for _, u := range ups {
+		fw, _ := mw.CreateFormFile("file", u.name)
+		_, _ = fw.Write([]byte(u.content))
+	}
+	_ = mw.Close()
+	req, _ := http.NewRequest(http.MethodPost, c.base+"/steps/"+stepID+"/files", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	res, err := c.http.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	res.Body.Close()
+	return res
+}
+
+func (c *client) getRaw(path string) *http.Response {
+	c.t.Helper()
+	res, err := c.http.Get(c.base + path)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return res
+}
+
+const pdfBytes = "%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n"
+
+func TestFileMaterials(t *testing.T) {
+	c, svc := newClient(t)
+	created, _ := svc.CreateTrack(t.Context(), track.Input{
+		Title: "Arquivos", Modules: []track.ModuleInput{{Title: "M", Steps: []track.StepInput{{Title: "S"}}}},
+	}, track.SourceManual)
+	d, _ := svc.GetDetail(t.Context(), created.Track.Slug)
+	step := d.Modules[0].Steps[0].ID.String()
+
+	// A PDF with a title, then several files at once (one of them refused).
+	if res := c.postFiles(step, "Apostila de redes", upload{"apostila.pdf", pdfBytes}); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("upload pdf = %d", res.StatusCode)
+	}
+	res := c.postFiles(step, "ignorado", upload{"resumo.md", "# Resumo\n\n- `ip a`"}, upload{"x.svg", "<svg/>"}, upload{"grande.txt", strings.Repeat("a", testMaxUpload+1)})
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("multi upload = %d", res.StatusCode)
+	}
+	_, body := c.get(res.Header.Get("Location"))
+	for _, want := range []string{"x.svg: tipo de arquivo não aceito", "grande.txt: passa de 0 MB"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("flash misses %q", want)
+		}
+	}
+
+	sd, _ := svc.GetStep(t.Context(), d.Modules[0].Steps[0].ID)
+	if len(sd.Resources) != 2 {
+		t.Fatalf("want 2 materials, got %+v", sd.Resources)
+	}
+	pdf, md := sd.Resources[0], sd.Resources[1]
+	if pdf.Kind != track.KindFile || pdf.Title != "Apostila de redes" || pdf.FileName != "apostila.pdf" || pdf.FileSize != int64(len(pdfBytes)) {
+		t.Errorf("pdf = %+v", pdf)
+	}
+	if md.Title != "resumo" {
+		t.Errorf("with several files the title comes from the name: %+v", md)
+	}
+
+	// The track page shows the cards; the files are served with safe headers.
+	_, page := c.get("/t/" + created.Track.Slug + "?step=" + step)
+	for _, want := range []string{"Apostila de redes", "PDF · ", "/files/" + pdf.ID.String(), `hx-get="/resources/` + pdf.ID.String() + `/preview"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page misses %q", want)
+		}
+	}
+	r := c.getRaw("/files/" + pdf.ID.String())
+	got, _ := io.ReadAll(r.Body)
+	r.Body.Close()
+	if r.StatusCode != http.StatusOK || string(got) != pdfBytes || r.Header.Get("Content-Type") != "application/pdf" ||
+		!strings.HasPrefix(r.Header.Get("Content-Disposition"), "inline") || r.Header.Get("X-Frame-Options") != "SAMEORIGIN" {
+		t.Errorf("serve pdf = %d %v", r.StatusCode, r.Header)
+	}
+	r = c.getRaw("/files/" + md.ID.String() + "?download=1")
+	r.Body.Close()
+	if !strings.HasPrefix(r.Header.Get("Content-Disposition"), "attachment") || !strings.Contains(r.Header.Get("Content-Security-Policy"), "sandbox") {
+		t.Errorf("download md headers = %v", r.Header)
+	}
+
+	// Previews: Markdown rendered, PDF framed.
+	if _, prev := c.get("/resources/" + md.ID.String() + "/preview"); !strings.Contains(prev, "<code>ip a</code>") {
+		t.Errorf("md preview = %q", prev)
+	}
+	if _, prev := c.get("/resources/" + pdf.ID.String() + "/preview"); !strings.Contains(prev, `<iframe class="pdf-frame" src="/files/`+pdf.ID.String()) {
+		t.Errorf("pdf preview = %q", prev)
+	}
+	// A link resource has no file.
+	if code, _ := c.get("/files/00000000-0000-0000-0000-000000000000"); code != http.StatusNotFound {
+		t.Errorf("unknown file = %d", code)
+	}
+
+	// Deleting the material takes the file off the site at once; the bytes
+	// are reclaimed by the periodic sweep (see files.Store.Sweep).
+	if res := c.post("/resources/"+pdf.ID.String()+"/delete", nil); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("delete = %d", res.StatusCode)
+	}
+	if code, _ := c.get("/files/" + pdf.ID.String()); code != http.StatusNotFound {
+		t.Errorf("deleted file still served: %d", code)
+	}
+	inUse, _ := svc.FileKeysInUse(t.Context())
+	if len(inUse) != 1 {
+		t.Errorf("files in use = %v", inUse)
 	}
 }

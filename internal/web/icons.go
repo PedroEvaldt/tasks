@@ -37,6 +37,10 @@ var icons = map[string]string{
 	"flag":          `<path d="M5.5 21V4"/><path d="M5.5 4.5h11l-2 4 2 4h-11"/>`,
 	"layers":        `<path d="m12 3.5 8.5 4.5-8.5 4.5L3.5 8z"/><path d="m3.5 12 8.5 4.5 8.5-4.5"/><path d="m3.5 16 8.5 4.5 8.5-4.5"/>`,
 	"circle":        `<circle cx="12" cy="12" r="8.5"/>`,
+	"image":         `<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m20.5 16-4.5-4.5-8.5 8"/>`,
+	"paperclip":     `<path d="m19 11.5-7.4 7.4a4.5 4.5 0 0 1-6.4-6.4l7.6-7.6a3 3 0 0 1 4.2 4.2l-7.6 7.6a1.5 1.5 0 0 1-2.1-2.1l6.9-6.9"/>`,
+	"eye":           `<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>`,
+	"download":      `<path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/>`,
 	"refresh":       `<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/>`,
 }
 
@@ -59,6 +63,8 @@ func kindIcon(kind string) template.HTML {
 		return icon("book")
 	case "article":
 		return icon("file")
+	case "file":
+		return icon("paperclip")
 	default:
 		return icon("link")
 	}

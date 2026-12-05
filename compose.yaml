@@ -49,11 +49,16 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgres://trilhas:${POSTGRES_PASSWORD}@db:5432/trilhas?sslmode=disable
+      # Always the volume below, whatever .env says (FILES_DIR there is for `make run`).
+      FILES_DIR: /data/files
     ports:
       # Optional plain-HTTP access to the UI from the LAN; never the internet.
       # UI_PORT changes the host side if 8080 is taken.
       - "${UI_BIND:-127.0.0.1}:${UI_PORT:-8080}:8080"
     # The MCP port (8081) is not published: only the sidecar reaches it.
+    volumes:
+      # Uploaded files (PDFs, Markdown, images); backed up by deploy/backup.sh.
+      - files:/data/files
     depends_on:
       db:
         condition: service_healthy
@@ -61,3 +66,4 @@ services:
 volumes:
   pgdata:
   tsstate:
+  files:

@@ -10,3 +10,6 @@ coverage.html
 
 # Database dumps from deploy/backup.sh
 /backups/
+
+# Uploads from `make run`
+/data/

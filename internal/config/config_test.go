@@ -38,6 +38,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.MCPToken != "" {
 		t.Errorf("MCPToken should be empty by default")
 	}
+	if cfg.FilesDir != "data/files" || cfg.MaxUploadBytes != 50<<20 {
+		t.Errorf("files = %q %d", cfg.FilesDir, cfg.MaxUploadBytes)
+	}
 }
 
 func TestLoadTrimsPublicURL(t *testing.T) {
@@ -63,6 +66,7 @@ func TestLoadRejectsBadValues(t *testing.T) {
 		"http webhook":      {"DISCORD_WEBHOOK_URL": "http://discord.com/api/webhooks/1"},
 		"bad public url":    {"PUBLIC_UI_URL": "proxmox:8080"},
 		"bad cookie secure": {"COOKIE_SECURE": "maybe"},
+		"bad upload size":   {"MAX_UPLOAD_MB": "0"},
 	}
 	for name, overrides := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -33,6 +33,8 @@ const (
 	KindCourse  = "course"
 	KindArticle = "article"
 	KindOther   = "other"
+	// KindFile is an uploaded file; it has no URL and is never imported.
+	KindFile = "file"
 )
 
 // Where a track came from.
@@ -247,6 +249,19 @@ type Resource struct {
 	ProgressNote    string     `json:"progress_note,omitempty"`
 	LinkStatus      string     `json:"link_status"`
 	CompletedAt     *time.Time `json:"completed_at,omitempty"`
+	// Set only for kind file. FileKey names the bytes on disk.
+	FileKey  string `json:"-"`
+	FileName string `json:"file_name,omitempty"`
+	FileType string `json:"file_type,omitempty"`
+	FileSize int64  `json:"file_size,omitempty"`
+}
+
+// FileInput describes a file already written to the file store.
+type FileInput struct {
+	Key  string
+	Name string
+	Type string
+	Size int64
 }
 
 // Activity is an entry of the recent-activity feed.

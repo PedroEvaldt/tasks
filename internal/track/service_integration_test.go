@@ -669,3 +669,36 @@ func TestUpdateStepWithNoteIsAtomic(t *testing.T) {
 		t.Errorf("failed update must change nothing: status %s, %d notes", sd.Status, len(sd.ClaudeNotes))
 	}
 }
+
+func TestDeletedFilesAreRecordedOnCascade(t *testing.T) {
+	svc, _, _ := newService(t)
+	ctx := context.Background()
+	created, _ := svc.CreateTrack(ctx, sampleInput(), track.SourceManual)
+	d, _ := svc.GetDetail(ctx, created.Track.Slug)
+	step := d.Modules[0].Steps[0]
+
+	res, err := svc.AddFileResource(ctx, step.ID, "", track.FileInput{Key: "0123456789abcdef0123456789abcdef", Name: "aula.pdf", Type: "application/pdf", Size: 10})
+	if err != nil || res.Title != "aula" || res.Kind != track.KindFile {
+		t.Fatalf("AddFileResource = %+v, %v", res, err)
+	}
+	if inUse, _ := svc.FileKeysInUse(ctx); !inUse[res.FileKey] {
+		t.Fatal("file should be in use")
+	}
+	// Deleting the whole module (a cascade, not DeleteResource) is recorded too.
+	if _, err := svc.DeleteModule(ctx, d.Modules[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	deleted, err := svc.DeletedFiles(ctx)
+	if err != nil || deleted[res.FileKey].IsZero() {
+		t.Fatalf("deleted files = %v, %v", deleted, err)
+	}
+	if inUse, _ := svc.FileKeysInUse(ctx); inUse[res.FileKey] {
+		t.Error("deleted file still in use")
+	}
+	if err := svc.ForgetDeletedFiles(ctx, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if deleted, _ := svc.DeletedFiles(ctx); len(deleted) != 0 {
+		t.Errorf("records not forgotten: %v", deleted)
+	}
+}

@@ -437,12 +437,15 @@ func (s *Server) deleteResource(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	stepID, err := s.svc.DeleteResource(r.Context(), id)
+	res, err := s.svc.DeleteResource(r.Context(), id)
 	if err != nil {
 		s.fail(w, r, err, "/")
 		return
 	}
-	s.backToStep(w, r, stepID)
+	// A stored file is not removed here: the periodic sweep reclaims it. That
+	// keeps a backup consistent when a material is deleted between the
+	// database dump and the archive of the files (deploy/backup.sh).
+	s.backToStep(w, r, res.StepID)
 }
 
 func (s *Server) saved(w http.ResponseWriter) {

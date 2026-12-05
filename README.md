@@ -53,6 +53,11 @@ browser (tailnet) ──HTTPS :8443──▶ tailscale sidecar ─────�
 - **Progress**: (done + skipped) / total steps.
 - **Stale**: an active track with no activity for `STALE_DAYS`. Pausing a
   track takes it off the stale list.
+- Materials are links (YouTube videos, courses, articles) or files: PDFs,
+  Markdown, text and images open in the page; Word, PowerPoint, sheets,
+  EPUB and ZIP download. Claude can add Markdown materials through MCP.
+  Files live in the `files` volume (checked by content, at most
+  `MAX_UPLOAD_MB` each) and are backed up with the database.
 - A video counts as watched at 90%. Playing a video or noting course progress
   starts its step; starting a step of a paused track reactivates it; finishing
   every step finishes the track.

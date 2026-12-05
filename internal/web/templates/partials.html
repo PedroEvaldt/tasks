@@ -97,11 +97,13 @@
   {{end}}
   <div class="res-body">
     <div class="res-head">
-      {{if ne $r.Kind "youtube"}}<span class="kind-dot kind-{{$r.Kind}}">{{kindIcon $r.Kind}}</span>{{end}}
+      {{if eq $r.Kind "file"}}<span class="kind-dot kind-file">{{fileIcon $r.FileType}}</span>
+      {{else if ne $r.Kind "youtube"}}<span class="kind-dot kind-{{$r.Kind}}">{{kindIcon $r.Kind}}</span>{{end}}
       <div class="res-title">
-        <a href="{{$r.URL}}" target="_blank" rel="noopener noreferrer">{{if $r.Title}}{{$r.Title}}{{else}}{{$r.URL}}{{end}}</a>
+        <a href="{{fileURL $r}}" target="_blank" rel="noopener noreferrer">{{if $r.Title}}{{$r.Title}}{{else if $r.FileName}}{{$r.FileName}}{{else}}{{$r.URL}}{{end}}</a>
         <div class="res-meta">
-          {{if ne $r.Kind "youtube"}}<span>{{kind $r.Kind}} · {{host $r.URL}}</span>{{end}}
+          {{if eq $r.Kind "file"}}<span>{{fileLabel $r.FileType}} · {{humanSize $r.FileSize}} · {{$r.FileName}}</span>
+          {{else if ne $r.Kind "youtube"}}<span>{{kind $r.Kind}} · {{host $r.URL}}</span>{{end}}
           {{if eq $r.Kind "youtube"}}
           <span class="res-progress" data-yt-status>
             {{- if $r.CompletedAt}}✓ assistido{{else if gt $r.PositionSeconds 0}}parou em {{clock $r.PositionSeconds}}{{with $r.DurationSeconds}} de {{clock (deref .)}}{{end}}{{end -}}
@@ -125,7 +127,8 @@
             <button class="menu-item" name="dir" value="up">{{icon "chevron-up"}}Subir</button>
             <button class="menu-item" name="dir" value="down">{{icon "chevron-down"}}Descer</button>
           </form>
-          <a class="menu-item" href="{{$r.URL}}" target="_blank" rel="noopener noreferrer">{{icon "external"}}Abrir em nova aba</a>
+          <a class="menu-item" href="{{fileURL $r}}" target="_blank" rel="noopener noreferrer">{{icon "external"}}Abrir em nova aba</a>
+          {{if eq $r.Kind "file"}}<a class="menu-item" href="{{fileURL $r}}?download=1">{{icon "download"}}Baixar</a>{{end}}
           <details class="confirm">
             <summary class="menu-item danger">{{icon "trash"}}Remover material…</summary>
             <form method="post" action="/resources/{{$r.ID}}/delete" class="confirm-box">
@@ -136,10 +139,16 @@
         </div>
       </details>
     </div>
+    {{if and (eq $r.Kind "file") (canPreview $r.FileType)}}
+    <details class="file-preview" hx-get="/resources/{{$r.ID}}/preview" hx-trigger="toggle once" hx-target="find .preview-body">
+      <summary class="btn btn-sm btn-ghost">{{icon "eye"}}<span class="when-closed">Visualizar</span><span class="when-open">Fechar prévia</span></summary>
+      <div class="preview-body"><p class="muted small">Carregando…</p></div>
+    </details>
+    {{end}}
     {{if ne $r.Kind "youtube"}}
     <label class="inline-field">
       <span>Onde parei</span>
-      <input name="progress_note" value="{{$r.ProgressNote}}" maxlength="200" placeholder="ex.: módulo 3 de 12, aula 5" data-autosave hx-sync="this:queue last"
+      <input name="progress_note" value="{{$r.ProgressNote}}" maxlength="200" placeholder="{{if eq $r.Kind "file"}}ex.: página 42{{else}}ex.: módulo 3 de 12, aula 5{{end}}" data-autosave hx-sync="this:queue last"
         hx-post="/resources/{{$r.ID}}/note" hx-trigger="input changed delay:1s, change" hx-target="#note-status-{{$r.ID}}">
       <span id="note-status-{{$r.ID}}" class="save-status" aria-live="polite"></span>
     </label>
@@ -209,20 +218,37 @@
     </div>
     <details class="add-box">
       <summary class="btn btn-dashed btn-block">{{icon "plus"}}Adicionar material</summary>
-      <form class="form-grid" method="post" action="/steps/{{$st.ID}}/resources">
-        <label class="span-2">Link <input type="url" name="url" required maxlength="2048" placeholder="https://www.youtube.com/watch?v=..."></label>
-        <label>Título <span class="optional">opcional</span><input name="title" maxlength="200"></label>
-        <label>Tipo
-          <select name="kind">
-            <option value="">Detectar pelo link</option>
-            <option value="youtube">Vídeo do YouTube</option>
-            <option value="course">Curso</option>
-            <option value="article">Artigo</option>
-            <option value="other">Outro</option>
-          </select>
-        </label>
-        <div class="span-2"><button class="btn btn-primary">{{icon "plus"}}Adicionar</button></div>
-      </form>
+      <div class="tabs">
+        <input type="radio" name="add-mode-{{$st.ID}}" id="add-link-{{$st.ID}}" class="tab-radio r-link" checked>
+        <label for="add-link-{{$st.ID}}" class="tab">{{icon "link"}}Link</label>
+        <input type="radio" name="add-mode-{{$st.ID}}" id="add-file-{{$st.ID}}" class="tab-radio r-file">
+        <label for="add-file-{{$st.ID}}" class="tab">{{icon "upload"}}Arquivo</label>
+
+        <form class="form-grid tab-panel panel-link" method="post" action="/steps/{{$st.ID}}/resources">
+          <label class="span-2">Link <input type="url" name="url" required maxlength="2048" placeholder="https://www.youtube.com/watch?v=..."></label>
+          <label>Título <span class="optional">opcional</span><input name="title" maxlength="200"></label>
+          <label>Tipo
+            <select name="kind">
+              <option value="">Detectar pelo link</option>
+              <option value="youtube">Vídeo do YouTube</option>
+              <option value="course">Curso</option>
+              <option value="article">Artigo</option>
+              <option value="other">Outro</option>
+            </select>
+          </label>
+          <div class="span-2"><button class="btn btn-primary">{{icon "plus"}}Adicionar</button></div>
+        </form>
+
+        <form class="form-grid tab-panel panel-file" method="post" action="/steps/{{$st.ID}}/files" enctype="multipart/form-data">
+          <label class="span-2">Título <span class="optional">opcional, só para um arquivo; senão usa o nome</span><input name="title" maxlength="200"></label>
+          <label class="file-field span-2">
+            <span>{{icon "upload"}}<strong>Escolha ou arraste os arquivos</strong></span>
+            <small>PDF, Markdown, texto, imagens, Word, PowerPoint, planilhas, EPUB ou ZIP · até {{.MaxUploadMB}} MB cada</small>
+            <input type="file" name="file" multiple required accept="{{accept}}">
+          </label>
+          <div class="span-2"><button class="btn btn-primary">{{icon "upload"}}Enviar</button></div>
+        </form>
+      </div>
     </details>
   </section>
 
@@ -279,4 +305,15 @@
     {{with .Next}}<a class="pn pn-next" href="/t/{{$.Detail.Slug}}?step={{.ID}}#panel"><span><small>Próximo</small>{{.Title}}</span>{{icon "arrow-right"}}</a>{{end}}
   </nav>
 </article>
+{{end}}
+
+
+{{/* Inline preview of a stored file. Data: previewData. */}}
+{{define "file-preview"}}
+{{if eq (print .Kind) "pdf"}}<iframe class="pdf-frame" src="/files/{{.R.ID}}" title="{{.R.Title}}"></iframe>
+{{else if eq (print .Kind) "image"}}<img class="preview-img" src="/files/{{.R.ID}}" alt="{{.R.Title}}">
+{{else if eq (print .Kind) "markdown"}}<div class="md file-md">{{.HTML}}</div>
+{{else if eq (print .Kind) "text"}}<pre class="file-text">{{.Text}}</pre>
+{{else}}<p class="muted small">Este tipo de arquivo só pode ser baixado.</p>{{end}}
+{{if .Cut}}<p class="muted small">Mostrando só o primeiro 1 MB. <a href="/files/{{.R.ID}}" target="_blank" rel="noopener noreferrer">Abrir o arquivo inteiro</a>.</p>{{end}}
 {{end}}

@@ -451,6 +451,34 @@ textarea.notes { min-height: 9rem; }
 .pn .icon { color: var(--muted); }
 .pn-next { grid-column: 2; justify-content: flex-end; text-align: right; }
 
+/* ---------- Files ---------- */
+.kind-file { background: var(--teal-soft); color: var(--teal); }
+.file-preview > summary { width: fit-content; }
+.file-preview .when-open, .file-preview[open] .when-closed { display: none; }
+.file-preview[open] .when-open { display: inline; }
+.file-preview[open] > summary { margin-bottom: 0.6rem; }
+.preview-body { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--surface-2); }
+.preview-body > p { padding: 0.8rem 1rem; }
+.pdf-frame { display: block; width: 100%; height: min(80vh, 900px); border: 0; background: #fff; }
+.preview-img { display: block; max-width: 100%; max-height: 80vh; margin: 0 auto; }
+.file-md { padding: 1rem 1.15rem; max-height: 70vh; overflow-y: auto; }
+.file-text { margin: 0; padding: 1rem 1.15rem; max-height: 70vh; overflow: auto; font-family: var(--mono); font-size: 0.82rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* "Adicionar material": Link / Arquivo tabs, pure CSS. */
+.tabs { display: grid; grid-template-columns: auto auto 1fr; gap: 0.25rem; align-items: center; }
+.tab-radio { position: absolute; opacity: 0; pointer-events: none; }
+.tab {
+  display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.42rem 0.85rem; border-radius: 9px;
+  font-size: 0.85rem; font-weight: 560; color: var(--muted); cursor: pointer; border: 1px solid transparent;
+}
+.tab .icon { width: 15px; height: 15px; }
+.tab:hover { color: var(--text); background: var(--surface-2); }
+.tab-radio:checked + .tab { color: var(--accent); background: var(--accent-soft); }
+.tab-radio:focus-visible + .tab { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tab-panel { display: none; grid-column: 1 / -1; margin-top: 0.75rem; }
+.tabs .r-link:checked ~ .panel-link, .tabs .r-file:checked ~ .panel-file { display: grid; }
+.panel-file .file-field small { display: block; }
+
 /* ---------- Markdown (descriptions and notes) ---------- */
 .md { font-size: 0.93rem; line-height: 1.62; overflow-wrap: anywhere; }
 .md > :first-child { margin-top: 0; }
