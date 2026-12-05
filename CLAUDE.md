@@ -1,0 +1,2 @@
+- Não faça commit imediatamente, espere eu confirmar e quando fizer faça uma mensagem sem textos longos e sem menção de co autor a voce mesmo.
+- Quando receber uma review do Codex, corrija os pontos críticos e importantes e rode os testes.

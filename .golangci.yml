@@ -1,0 +1,30 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - gocritic
+    - gosec
+    - revive
+  # misspell is left out on purpose: every user-facing string is Portuguese.
+  exclusions:
+    rules:
+      # Test helpers deliberately ignore some errors and use fixed fixtures.
+      - path: _test\.go
+        linters: [gosec, errcheck]
+    paths:
+      - internal/db/dbq
+
+formatters:
+  enable:
+    - gofmt
+  exclusions:
+    paths:
+      - internal/db/dbq

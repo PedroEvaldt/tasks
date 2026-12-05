@@ -1,0 +1,13 @@
+{{define "content"}}
+<div class="auth">
+  <form class="auth-card card" method="post" action="/login">
+    <span class="auth-mark">{{icon "route"}}</span>
+    <h1>trilhas</h1>
+    <p class="muted">Suas trilhas de estudo, de onde você parou.</p>
+    {{with .Error}}<div class="alert alert-warn" role="alert">{{icon "alert"}}<span>{{.}}</span></div>{{end}}
+    <input type="hidden" name="next" value="{{.Next}}">
+    <label>Senha <input type="password" name="password" required autofocus autocomplete="current-password"></label>
+    <button class="btn btn-primary btn-block">Entrar</button>
+  </form>
+</div>
+{{end}}

@@ -1,0 +1,108 @@
+{{define "content"}}
+<header class="page-head">
+  <div>
+    <h1>Minhas trilhas</h1>
+    {{if not .Empty}}<p class="lead">{{.Stats.FinishedSteps}} de {{plural .Stats.TotalSteps "passo concluído" "passos concluídos"}} no total.</p>{{end}}
+  </div>
+</header>
+
+{{if .Empty}}
+<section class="empty-state card">
+  <span class="empty-mark">{{icon "route"}}</span>
+  <h2>Nenhuma trilha ainda.</h2>
+  <p>Peça ao Claude para montar uma pelo conector, importe um YAML ou crie à mão.</p>
+  <div class="actions">
+    <a class="btn btn-primary" href="/tracks/new">{{icon "plus"}}Nova trilha</a>
+    <a class="btn" href="/import">{{icon "upload"}}Importar YAML</a>
+  </div>
+</section>
+{{else}}
+
+<div class="stats">
+  <div class="stat">
+    <span class="stat-icon tone-accent">{{icon "play"}}</span>
+    <div><strong>{{.Stats.Active}}</strong><span>em andamento</span></div>
+  </div>
+  <div class="stat{{if .Stats.Stale}} stat-warn{{end}}">
+    <span class="stat-icon tone-warn">{{icon "alert"}}</span>
+    <div><strong>{{.Stats.Stale}}</strong><span>{{if eq .Stats.Stale 1}}parada{{else}}paradas{{end}}</span></div>
+  </div>
+  <div class="stat">
+    <span class="stat-icon tone-done">{{icon "flag"}}</span>
+    <div><strong>{{.Stats.Done}}</strong><span>{{if eq .Stats.Done 1}}concluída{{else}}concluídas{{end}}</span></div>
+  </div>
+  <div class="stat">
+    <span class="stat-icon tone-muted">{{icon "check"}}</span>
+    <div><strong>{{.Stats.Percent}}%</strong><span>dos passos feitos</span></div>
+  </div>
+</div>
+
+<div class="dash-grid">
+  <div class="dash-main">
+    {{with .Stale}}
+    <section class="stale-box">
+      <header class="stale-head">
+        <span class="stale-icon">{{icon "alert"}}</span>
+        <div>
+          <h2>Você deixou {{if eq (len .) 1}}esta trilha{{else}}estas trilhas{{end}} de lado</h2>
+          <p>Sem atividade há {{$.StaleDays}} dias ou mais. Retome agora ou pause de propósito para sair deste aviso.</p>
+        </div>
+      </header>
+      <ul class="track-rows">{{range .}}{{template "track-row" .}}{{end}}</ul>
+    </section>
+    {{end}}
+
+    <section>
+      <div class="section-head"><h2>Continuar de onde parei</h2></div>
+      {{with .Continue}}
+      <div class="cards">{{range .}}{{template "track-card" .}}{{end}}</div>
+      {{else}}
+      <p class="empty-inline">Nenhuma trilha em andamento agora.</p>
+      {{end}}
+    </section>
+
+    {{with .Paused}}
+    <section>
+      <div class="section-head"><h2>Pausadas</h2><span class="count">{{len .}}</span></div>
+      <ul class="track-rows card">{{range .}}{{template "track-row" .}}{{end}}</ul>
+    </section>
+    {{end}}
+
+    {{with .Done}}
+    <details class="group">
+      <summary><h2>Concluídas</h2><span class="count">{{len .}}</span>{{icon "chevron-down"}}</summary>
+      <ul class="track-rows card">{{range .}}{{template "track-row" .}}{{end}}</ul>
+    </details>
+    {{end}}
+
+    {{with .Archived}}
+    <details class="group">
+      <summary><h2>Arquivadas</h2><span class="count">{{len .}}</span>{{icon "chevron-down"}}</summary>
+      <ul class="track-rows card">{{range .}}{{template "track-row" .}}{{end}}</ul>
+    </details>
+    {{end}}
+  </div>
+
+  <aside class="dash-aside">
+    <section class="card">
+      <h2 class="card-title">Atividade recente</h2>
+      {{with .Activity}}
+      <ol class="feed">
+        {{range .}}
+        <li>
+          <span class="feed-icon">{{icon .Icon}}</span>
+          <div>
+            <p>{{.Text}}</p>
+            <p class="feed-meta"><a href="/t/{{.TrackSlug}}">{{.TrackTitle}}</a> · {{ago .At}}</p>
+          </div>
+        </li>
+        {{end}}
+      </ol>
+      {{else}}
+      <p class="empty-inline">Nada por aqui ainda.</p>
+      {{end}}
+    </section>
+  </aside>
+</div>
+{{end}}
+{{end}}

@@ -1,0 +1,12 @@
+# Local secrets and build output
+.env
+/bin/
+/trilhas
+coverage.out
+coverage.html
+
+# Counter written by the Codex review hook
+.claude/.review_rounds
+
+# Database dumps from deploy/backup.sh
+/backups/

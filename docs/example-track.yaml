@@ -1,0 +1,39 @@
+# Example track for `trilhas import docs/example-track.yaml` or the /import page.
+# The links are real pages; YouTube videos are checked on import.
+title: Go para backend
+goal: Escrever e testar um serviço HTTP em Go com PostgreSQL
+description: Do básico da linguagem até um serviço com banco e testes.
+modules:
+  - title: Fundamentos
+    steps:
+      - title: Tour of Go
+        description: Sintaxe, tipos, slices, maps, métodos e interfaces.
+        resources:
+          - kind: course
+            url: https://go.dev/tour/
+            title: A Tour of Go
+      - title: Effective Go
+        description: O jeito idiomático de escrever Go.
+        resources:
+          - kind: article
+            url: https://go.dev/doc/effective_go
+            title: Effective Go
+  - title: Concorrência
+    steps:
+      - title: Goroutines e channels
+        resources:
+          - kind: course
+            url: https://go.dev/tour/concurrency/1
+            title: Tour of Go, concorrência
+  - title: Serviço HTTP
+    steps:
+      - title: net/http e roteamento
+        resources:
+          - kind: article
+            url: https://pkg.go.dev/net/http
+            title: Documentação do net/http
+      - title: Banco com pgx e sqlc
+        resources:
+          - kind: article
+            url: https://docs.sqlc.dev/en/latest/tutorials/getting-started-postgresql.html
+            title: sqlc com PostgreSQL

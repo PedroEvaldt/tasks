@@ -1,0 +1,26 @@
+{{define "content"}}
+<header class="page-head">
+  <div>
+    <h1>Nova trilha</h1>
+    <p class="lead">Crie a estrutura à mão. Depois você adiciona passos e materiais no roteiro.</p>
+  </div>
+</header>
+<div class="split">
+  <form class="card form-card" method="post" action="/tracks">
+    <label>Título <input name="title" required maxlength="200" autofocus placeholder="ex.: Redes de Computadores"></label>
+    <label>Objetivo <span class="optional">opcional</span><input name="goal" maxlength="5000" placeholder="O que você quer conseguir fazer no fim"></label>
+    <label>Descrição <span class="optional">opcional</span><textarea name="description" rows="3" maxlength="5000"></textarea></label>
+    <label>Primeiro módulo <span class="optional">opcional</span><input name="module" maxlength="200" placeholder="ex.: Fundamentos"></label>
+    <div class="form-foot">
+      <a class="btn btn-ghost" href="/">Cancelar</a>
+      <button class="btn btn-primary">{{icon "plus"}}Criar trilha</button>
+    </div>
+  </form>
+  <aside class="tip card">
+    <span class="tip-icon">{{icon "spark"}}</span>
+    <h2>Mais rápido com o Claude</h2>
+    <p>No claude.ai, com o conector ligado, peça: <em>“monte uma trilha de redes com vídeos do YouTube”</em>. Ele cria os módulos, os passos e os links, e os vídeos são conferidos.</p>
+    <p>Sem o conector, use a página <a href="/import">Importar</a>: ela tem um prompt pronto.</p>
+  </aside>
+</div>
+{{end}}

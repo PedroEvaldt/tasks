@@ -1,0 +1,143 @@
+{{define "content"}}
+{{$d := .Detail}}
+<section class="hero card">
+  <div class="hero-main">
+    <nav class="crumbs" aria-label="Caminho"><a href="/">Painel</a>{{icon "chevron-right"}}<span>{{$d.Title}}</span></nav>
+    <div class="hero-title">
+      <h1>{{$d.Title}}</h1>
+      <span class="badge status-{{$d.Status}}">{{trackStatus $d.Status}}</span>
+    </div>
+    {{with $d.Goal}}<p class="goal">{{icon "target"}}<span>{{.}}</span></p>{{end}}
+    {{with $d.Description}}<p class="hero-desc">{{.}}</p>{{end}}
+    <div class="meta-row">
+      <span class="chip">{{if eq $d.Source "mcp"}}{{icon "spark"}}{{else if eq $d.Source "import"}}{{icon "upload"}}{{else}}{{icon "edit"}}{{end}}{{source $d.Source}} em {{date $d.CreatedAt}}</span>
+      <span class="chip">{{icon "clock"}}última atividade {{ago $d.LastActivityAt}}</span>
+      {{if $d.Stale}}<span class="chip chip-warn">{{icon "alert"}}parada há {{$d.DaysIdle}} dias</span>{{end}}
+    </div>
+  </div>
+  <div class="hero-side">
+    <div class="ring-wrap" role="img" aria-label="{{$d.Percent}}% concluído">
+      <svg class="ring" viewBox="0 0 40 40" aria-hidden="true">
+        <circle class="ring-track" cx="20" cy="20" r="17" pathLength="100"></circle>
+        <circle class="ring-fill{{if eq $d.Percent 0}} is-zero{{end}}" cx="20" cy="20" r="17" pathLength="100" stroke-dasharray="{{$d.Percent}} 100"></circle>
+      </svg>
+      <span class="ring-label"><strong>{{$d.Percent}}%</strong><small>{{$d.FinishedSteps}}/{{$d.TotalSteps}} passos</small></span>
+    </div>
+    <div class="hero-actions">
+      {{if eq $d.Status "active"}}
+      <form method="post" action="/tracks/{{$d.ID}}/status"><input type="hidden" name="status" value="paused"><button class="btn btn-sm">{{icon "pause"}}Pausar</button></form>
+      {{else}}
+      <form method="post" action="/tracks/{{$d.ID}}/status"><input type="hidden" name="status" value="active"><button class="btn btn-sm btn-primary">{{icon "play"}}Reativar</button></form>
+      {{end}}
+      <details class="menu">
+        <summary class="btn btn-sm btn-icon" aria-label="Mais opções da trilha">{{icon "more"}}</summary>
+        <div class="menu-panel menu-wide">
+          <form class="menu-form" method="post" action="/tracks/{{$d.ID}}/edit">
+            <p class="menu-title">Editar trilha</p>
+            <label>Título <input name="title" value="{{$d.Title}}" required maxlength="200"></label>
+            <label>Objetivo <input name="goal" value="{{$d.Goal}}" maxlength="5000"></label>
+            <label>Descrição <textarea name="description" rows="3" maxlength="5000">{{$d.Description}}</textarea></label>
+            <button class="btn btn-primary btn-sm">Salvar</button>
+          </form>
+          <div class="menu-sep"></div>
+          {{if ne $d.Status "archived"}}
+          <form method="post" action="/tracks/{{$d.ID}}/status"><input type="hidden" name="status" value="archived"><button class="menu-item">{{icon "archive"}}Arquivar trilha</button></form>
+          {{end}}
+          <details class="confirm">
+            <summary class="menu-item danger">{{icon "trash"}}Excluir trilha…</summary>
+            <form method="post" action="/tracks/{{$d.ID}}/delete" class="confirm-box">
+              <p>Apaga a trilha, os passos e todo o progresso. Não dá para desfazer.</p>
+              <button class="btn btn-sm btn-danger">Excluir definitivamente</button>
+            </form>
+          </details>
+        </div>
+      </details>
+    </div>
+  </div>
+</section>
+
+<div class="track-layout">
+  <nav class="roadmap card" aria-label="Roteiro da trilha">
+    <div class="roadmap-head">
+      <h2>Roteiro</h2>
+      <span class="muted small">{{plural (len $d.Modules) "módulo" "módulos"}}</span>
+    </div>
+    {{$n := 0}}
+    {{range $i, $m := $d.Modules}}
+    <section class="module">
+      <header class="module-head">
+        <div class="module-name">
+          <span class="eyebrow">Módulo {{add $i 1}}</span>
+          <h3>{{$m.Title}}</h3>
+        </div>
+        <span class="module-count">{{finished $m.Steps}}/{{len $m.Steps}}</span>
+        <details class="menu">
+          <summary class="btn btn-ghost btn-icon btn-sm" aria-label="Opções do módulo {{$m.Title}}">{{icon "more"}}</summary>
+          <div class="menu-panel menu-wide">
+            <form class="menu-form" method="post" action="/modules/{{$m.ID}}/steps">
+              <p class="menu-title">Novo passo</p>
+              <label>Título <input name="title" required maxlength="200"></label>
+              <label>Link <span class="optional">opcional</span><input type="url" name="url" maxlength="2048" placeholder="https://"></label>
+              <button class="btn btn-primary btn-sm">{{icon "plus"}}Adicionar passo</button>
+            </form>
+            <div class="menu-sep"></div>
+            <form class="menu-form" method="post" action="/modules/{{$m.ID}}/rename">
+              <label>Nome do módulo <input name="title" value="{{$m.Title}}" required maxlength="200"></label>
+              <button class="btn btn-sm">Renomear</button>
+            </form>
+            <div class="menu-sep"></div>
+            <form method="post" action="/modules/{{$m.ID}}/move">
+              <button class="menu-item" name="dir" value="up">{{icon "chevron-up"}}Subir módulo</button>
+              <button class="menu-item" name="dir" value="down">{{icon "chevron-down"}}Descer módulo</button>
+            </form>
+            <details class="confirm">
+              <summary class="menu-item danger">{{icon "trash"}}Excluir módulo…</summary>
+              <form method="post" action="/modules/{{$m.ID}}/delete" class="confirm-box">
+                <p>Apaga o módulo com todos os passos, materiais e notas. Não dá para desfazer.</p>
+                <button class="btn btn-sm btn-danger">Excluir módulo</button>
+              </form>
+            </details>
+          </div>
+        </details>
+      </header>
+      <ol class="timeline">
+        {{range $m.Steps}}
+        {{$n = add $n 1}}
+        <li class="node node-{{.Status}}{{if .Current}} is-current{{end}}{{if and $.Selected (eq .ID.String $.Selected.ID.String)}} is-selected{{end}}">
+          <a href="/t/{{$d.Slug}}?step={{.ID}}#panel"{{if .Current}} aria-current="step"{{end}}>
+            <span class="node-dot">{{if eq .Status "done"}}{{icon "check"}}{{else if eq .Status "skipped"}}{{icon "skip"}}{{else}}{{$n}}{{end}}</span>
+            <span class="node-body">
+              <span class="node-title">{{.Title}}</span>
+              {{if .Current}}<span class="here">você está aqui</span>{{end}}
+            </span>
+            <span class="sr-only">({{stepStatus .Status}})</span>
+          </a>
+        </li>
+        {{else}}
+        <li class="node-empty">Sem passos ainda. Use {{icon "more"}} para adicionar.</li>
+        {{end}}
+      </ol>
+    </section>
+    {{else}}
+    <p class="empty-inline">Esta trilha ainda não tem módulos.</p>
+    {{end}}
+    <details class="add-box">
+      <summary class="btn btn-dashed btn-block btn-sm">{{icon "plus"}}Adicionar módulo</summary>
+      <form class="row-form" method="post" action="/tracks/{{$d.ID}}/modules">
+        <input name="title" placeholder="Nome do módulo" required maxlength="200" aria-label="Nome do novo módulo">
+        <button class="btn btn-primary btn-sm">Adicionar</button>
+      </form>
+    </details>
+  </nav>
+
+  <section id="panel" class="panel card">
+    {{if .Selected}}{{template "step-panel" .}}{{else}}
+    <div class="empty-state">
+      <span class="empty-mark">{{icon "layers"}}</span>
+      <h2>Comece pelo roteiro</h2>
+      <p>Adicione um módulo e um passo para começar a estudar.</p>
+    </div>
+    {{end}}
+  </section>
+</div>
+{{end}}

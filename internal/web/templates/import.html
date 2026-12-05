@@ -1,0 +1,71 @@
+{{define "content"}}
+<header class="page-head">
+  <div>
+    <h1>Importar trilha</h1>
+    <p class="lead">Cole a resposta do Claude (a mensagem inteira serve, com o bloco <code>```yaml</code>) ou envie um arquivo.</p>
+  </div>
+</header>
+
+{{with .Errors}}
+<div class="alert alert-warn alert-block" role="alert">
+  {{icon "alert"}}
+  <div><strong>Não deu para importar</strong>
+    <ul>{{range .}}<li>{{.}}</li>{{end}}</ul>
+  </div>
+</div>
+{{end}}
+
+{{if .Preview}}
+<section class="card preview">
+  <div class="preview-head">
+    <div>
+      <h2>Prévia: {{.Preview.Title}}</h2>
+      {{with .Preview.Goal}}<p class="goal">{{icon "target"}}<span>{{.}}</span></p>{{end}}
+    </div>
+    <form method="post" action="/import">
+      <textarea name="yaml" hidden>{{.YAML}}</textarea>
+      <input type="hidden" name="action" value="save">
+      <button class="btn btn-primary">{{icon "check"}}Salvar trilha</button>
+    </form>
+  </div>
+  <div class="meta-row">
+    <span class="chip">{{icon "layers"}}{{plural .Counts.Modules "módulo" "módulos"}}</span>
+    <span class="chip">{{icon "flag"}}{{plural .Counts.Steps "passo" "passos"}}</span>
+    <span class="chip">{{icon "link"}}{{plural .Counts.Resources "material" "materiais"}}</span>
+    <span class="muted small">Os vídeos do YouTube são conferidos ao salvar.</span>
+  </div>
+  {{with .Warnings}}<div class="alert alert-warn alert-block">{{icon "alert"}}<ul>{{range .}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
+  <ol class="preview-modules">
+    {{range .Preview.Modules}}
+    <li>
+      <strong>{{.Title}}</strong>
+      <ul>{{range .Steps}}<li>{{.Title}}{{with .Resources}} <span class="muted small">· {{plural (len .) "material" "materiais"}}</span>{{end}}</li>{{end}}</ul>
+    </li>
+    {{end}}
+  </ol>
+</section>
+{{end}}
+
+<div class="split">
+  <form class="card form-card" method="post" action="/import" enctype="multipart/form-data">
+    <label>YAML <textarea class="code" name="yaml" rows="16" spellcheck="false" placeholder="title: Redes de Computadores&#10;modules:&#10;  - title: Fundamentos&#10;    steps:&#10;      - title: Modelo OSI">{{.YAML}}</textarea></label>
+    <label class="file-field">
+      <span>{{icon "upload"}}<strong>Ou envie um arquivo</strong><small>.yaml, .yml ou .json</small></span>
+      <input type="file" name="file" accept=".yaml,.yml,.json,text/yaml,application/json">
+    </label>
+    <div class="form-foot"><button class="btn btn-primary">Ver prévia {{icon "arrow-right"}}</button></div>
+  </form>
+
+  <aside class="card tip">
+    <span class="tip-icon">{{icon "spark"}}</span>
+    <h2>Pedir ao Claude</h2>
+    <ol class="steps-list">
+      <li>Copie o prompt abaixo e troque <code>&lt;TEMA&gt;</code>.</li>
+      <li>Cole no claude.ai.</li>
+      <li>Cole a resposta aqui e confira a prévia.</li>
+    </ol>
+    <textarea class="code prompt" rows="14" readonly spellcheck="false" aria-label="Prompt para o Claude">{{.Prompt}}</textarea>
+    <p class="muted small">Com o conector MCP ligado nada disso é preciso: o Claude cadastra a trilha direto.</p>
+  </aside>
+</div>
+{{end}}

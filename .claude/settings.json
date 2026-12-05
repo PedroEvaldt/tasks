@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": ".claude/hooks/codex-review.sh",
+            "timeout": 900
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,243 @@
+{{/* Button text for the next thing to open. Data: *track.Resource. */}}
+{{define "next-label"}}
+  {{- if not . -}}Continuar
+  {{- else if eq .Kind "youtube" -}}
+    {{- if gt .PositionSeconds 0}}Continuar em {{clock .PositionSeconds}}{{else}}Assistir{{end -}}
+  {{- else -}}Abrir {{kindNoun .Kind}}{{- end -}}
+{{end}}
+
+{{/* A track in "Continuar de onde parei". Data: track.Overview. */}}
+{{define "track-card"}}
+<article class="track-card card">
+  <div class="tc-head">
+    <a class="tc-title" href="/t/{{.Slug}}">{{.Title}}</a>
+    <span class="tc-pct">{{.Percent}}%</span>
+  </div>
+  <progress class="bar" value="{{.Percent}}" max="100" aria-label="Progresso">{{.Percent}}%</progress>
+  <p class="tc-meta">{{.FinishedSteps}} de {{plural .TotalSteps "passo" "passos"}} · última atividade {{ago .LastActivityAt}}</p>
+  {{with .CurrentStep}}
+  <div class="tc-next">
+    <span class="eyebrow">Passo atual</span>
+    <strong>{{.Title}}</strong>
+    <span class="muted small">{{.ModuleTitle}}</span>
+  </div>
+  {{end}}
+  {{with .NextResource}}
+  <div class="tc-res">
+    <span class="kind-dot kind-{{.Kind}}">{{kindIcon .Kind}}</span>
+    <span class="tc-res-title">{{if .Title}}{{.Title}}{{else}}{{host .URL}}{{end}}</span>
+    {{if and (eq .Kind "youtube") (gt .PositionSeconds 0)}}<span class="chip">{{icon "clock"}}{{clock .PositionSeconds}}</span>{{end}}
+  </div>
+  {{end}}
+  <div class="tc-foot">
+    {{if .CurrentStep}}
+    <a class="btn btn-primary btn-block" href="/t/{{.Slug}}?step={{.CurrentStep.ID}}{{with .NextResource}}#r-{{.ID}}{{else}}#panel{{end}}">
+      {{icon "play"}}{{template "next-label" .NextResource}}
+    </a>
+    {{else}}
+    <a class="btn btn-block" href="/t/{{.Slug}}">Abrir trilha {{icon "arrow-right"}}</a>
+    {{end}}
+  </div>
+</article>
+{{end}}
+
+{{/* A compact line for stale, paused, finished and archived tracks. Data: track.Overview. */}}
+{{define "track-row"}}
+<li class="track-row">
+  <div class="tr-main">
+    <a class="tr-title" href="/t/{{.Slug}}">{{.Title}}</a>
+    <span class="tr-meta">
+      {{- if .Stale}}<span class="text-warn">parada há {{.DaysIdle}} dias</span> · {{end -}}
+      {{.Percent}}% · {{.FinishedSteps}}/{{.TotalSteps}} passos
+      {{- with .CurrentStep}} · próximo: {{.Title}}{{end -}}
+    </span>
+  </div>
+  <div class="tr-actions">
+    {{if eq .Status "active"}}
+      {{if .CurrentStep}}<a class="btn btn-sm btn-primary" href="/t/{{.Slug}}?step={{.CurrentStep.ID}}#panel">{{icon "play"}}Retomar</a>
+      {{else}}<a class="btn btn-sm" href="/t/{{.Slug}}">Abrir</a>{{end}}
+      <form method="post" action="/tracks/{{.ID}}/status">
+        <input type="hidden" name="status" value="paused"><input type="hidden" name="back" value="dashboard">
+        <button class="btn btn-sm btn-ghost" title="Pausar: some deste lembrete">{{icon "pause"}}<span class="hide-sm">Pausar</span></button>
+      </form>
+      <form method="post" action="/tracks/{{.ID}}/status">
+        <input type="hidden" name="status" value="archived"><input type="hidden" name="back" value="dashboard">
+        <button class="btn btn-sm btn-ghost btn-icon" aria-label="Arquivar" title="Arquivar">{{icon "archive"}}</button>
+      </form>
+    {{else if eq .Status "paused"}}
+      <form method="post" action="/tracks/{{.ID}}/status">
+        <input type="hidden" name="status" value="active">
+        <button class="btn btn-sm">{{icon "play"}}Retomar</button>
+      </form>
+    {{else if eq .Status "archived"}}
+      <form method="post" action="/tracks/{{.ID}}/status">
+        <input type="hidden" name="status" value="active"><input type="hidden" name="back" value="dashboard">
+        <button class="btn btn-sm btn-ghost">Desarquivar</button>
+      </form>
+    {{else}}
+      <a class="btn btn-sm btn-ghost" href="/t/{{.Slug}}">Ver</a>
+    {{end}}
+  </div>
+</li>
+{{end}}
+
+{{/* A study resource in the step panel. Data: struct with .R (track.Resource) and .Autoload. */}}
+{{define "resource"}}
+{{$r := .R}}
+<article class="res res-{{$r.Kind}}{{if $r.CompletedAt}} is-done{{end}}{{if .Autoload}} is-playing{{end}}" id="r-{{$r.ID}}">
+  {{if eq $r.Kind "youtube"}}
+  <div class="video" data-yt data-video-id="{{$r.YouTubeID}}" data-start="{{if $r.CompletedAt}}0{{else}}{{$r.PositionSeconds}}{{end}}" data-progress-url="/resources/{{$r.ID}}/progress"{{if .Autoload}} data-autoload{{end}}>
+    <button type="button" class="video-poster" data-yt-play aria-label="Assistir {{$r.Title}}">
+      <img src="https://i.ytimg.com/vi/{{$r.YouTubeID}}/mqdefault.jpg" alt="" loading="lazy" width="320" height="180">
+      <span class="play-badge">{{icon "play"}}</span>
+      {{with $r.DurationSeconds}}<span class="duration">{{clock (deref .)}}</span>{{end}}
+    </button>
+    <div class="video-frame"></div>
+  </div>
+  {{end}}
+  <div class="res-body">
+    <div class="res-head">
+      {{if ne $r.Kind "youtube"}}<span class="kind-dot kind-{{$r.Kind}}">{{kindIcon $r.Kind}}</span>{{end}}
+      <div class="res-title">
+        <a href="{{$r.URL}}" target="_blank" rel="noopener noreferrer">{{if $r.Title}}{{$r.Title}}{{else}}{{$r.URL}}{{end}}</a>
+        <div class="res-meta">
+          {{if ne $r.Kind "youtube"}}<span>{{kind $r.Kind}} · {{host $r.URL}}</span>{{end}}
+          {{if eq $r.Kind "youtube"}}
+          <span class="res-progress" data-yt-status>
+            {{- if $r.CompletedAt}}✓ assistido{{else if gt $r.PositionSeconds 0}}parou em {{clock $r.PositionSeconds}}{{with $r.DurationSeconds}} de {{clock (deref .)}}{{end}}{{end -}}
+          </span>
+          {{end}}
+        </div>
+      </div>
+      <form method="post" action="/resources/{{$r.ID}}/complete" class="res-toggle">
+        {{if $r.CompletedAt}}
+        <input type="hidden" name="completed" value="false">
+        <button class="btn btn-sm btn-done" title="Desmarcar">{{icon "check"}}<span class="hide-sm">Concluído</span></button>
+        {{else}}
+        <input type="hidden" name="completed" value="true">
+        <button class="btn btn-sm" title="Marcar como concluído">{{icon "check"}}<span class="hide-sm">Concluir</span></button>
+        {{end}}
+      </form>
+      <details class="menu">
+        <summary class="btn btn-ghost btn-icon btn-sm" aria-label="Opções do material">{{icon "more"}}</summary>
+        <div class="menu-panel">
+          <form method="post" action="/resources/{{$r.ID}}/move">
+            <button class="menu-item" name="dir" value="up">{{icon "chevron-up"}}Subir</button>
+            <button class="menu-item" name="dir" value="down">{{icon "chevron-down"}}Descer</button>
+          </form>
+          <a class="menu-item" href="{{$r.URL}}" target="_blank" rel="noopener noreferrer">{{icon "external"}}Abrir em nova aba</a>
+          <details class="confirm">
+            <summary class="menu-item danger">{{icon "trash"}}Remover material…</summary>
+            <form method="post" action="/resources/{{$r.ID}}/delete" class="confirm-box">
+              <p>Remove o link e o progresso guardado nele.</p>
+              <button class="btn btn-sm btn-danger">Remover</button>
+            </form>
+          </details>
+        </div>
+      </details>
+    </div>
+    {{if ne $r.Kind "youtube"}}
+    <label class="inline-field">
+      <span>Onde parei</span>
+      <input name="progress_note" value="{{$r.ProgressNote}}" maxlength="200" placeholder="ex.: módulo 3 de 12, aula 5" data-autosave hx-sync="this:queue last"
+        hx-post="/resources/{{$r.ID}}/note" hx-trigger="input changed delay:1s, change" hx-target="#note-status-{{$r.ID}}">
+      <span id="note-status-{{$r.ID}}" class="save-status" aria-live="polite"></span>
+    </label>
+    {{end}}
+    {{if eq $r.LinkStatus "broken"}}
+    <div class="alert alert-warn">{{icon "alert"}}<span>O YouTube diz que este vídeo não existe ou não pode ser incorporado. Troque o link.</span></div>
+    {{end}}
+  </div>
+</article>
+{{end}}
+
+{{/* The selected step. Data: trackData with Selected set. */}}
+{{define "step-panel"}}
+{{$st := .Selected}}
+<article class="step-panel">
+  <header class="panel-head">
+    <div>
+      <p class="eyebrow">{{$st.ModuleTitle}} · passo {{.StepNumber}} de {{.Detail.TotalSteps}}</p>
+      <h2>{{$st.Title}}</h2>
+    </div>
+    <details class="menu">
+      <summary class="btn btn-ghost btn-icon" aria-label="Opções do passo">{{icon "more"}}</summary>
+      <div class="menu-panel menu-wide">
+        <form class="menu-form" method="post" action="/steps/{{$st.ID}}/edit">
+          <p class="menu-title">Editar passo</p>
+          <label>Título <input name="title" value="{{$st.Title}}" required maxlength="200"></label>
+          <label>Descrição <textarea name="description" rows="3" maxlength="5000">{{$st.Description}}</textarea></label>
+          <button class="btn btn-primary btn-sm">Salvar</button>
+        </form>
+        <div class="menu-sep"></div>
+        <form method="post" action="/steps/{{$st.ID}}/move">
+          <button class="menu-item" name="dir" value="up">{{icon "chevron-up"}}Subir passo</button>
+          <button class="menu-item" name="dir" value="down">{{icon "chevron-down"}}Descer passo</button>
+        </form>
+        <details class="confirm">
+          <summary class="menu-item danger">{{icon "trash"}}Excluir passo…</summary>
+          <form method="post" action="/steps/{{$st.ID}}/delete" class="confirm-box">
+            <p>Apaga o passo, os materiais e as notas dele. Não dá para desfazer.</p>
+            <button class="btn btn-sm btn-danger">Excluir passo</button>
+          </form>
+        </details>
+      </div>
+    </details>
+  </header>
+
+  <form class="segmented" method="post" action="/steps/{{$st.ID}}/status" aria-label="Status do passo">
+    <button name="status" value="todo" class="seg-todo{{if eq $st.Status "todo"}} on{{end}}"{{if eq $st.Status "todo"}} aria-pressed="true"{{end}}>{{icon "circle"}}A fazer</button>
+    <button name="status" value="doing" class="seg-doing{{if eq $st.Status "doing"}} on{{end}}"{{if eq $st.Status "doing"}} aria-pressed="true"{{end}}>{{icon "play"}}Estudando</button>
+    <button name="status" value="done" class="seg-done{{if eq $st.Status "done"}} on{{end}}"{{if eq $st.Status "done"}} aria-pressed="true"{{end}}>{{icon "check"}}Feito</button>
+    <button name="status" value="skipped" class="seg-skipped{{if eq $st.Status "skipped"}} on{{end}}"{{if eq $st.Status "skipped"}} aria-pressed="true"{{end}}>{{icon "skip"}}Pular</button>
+  </form>
+
+  {{with $st.Description}}<p class="step-desc">{{.}}</p>{{end}}
+
+  <section class="panel-section">
+    <div class="section-head">
+      <h3>Materiais</h3>
+      <span class="muted small">{{plural (len $st.Resources) "item" "itens"}}</span>
+    </div>
+    {{$autoload := firstOpenVideo $st.Resources}}
+    <div class="res-list">
+      {{range $st.Resources}}
+        {{template "resource" (dict "R" . "Autoload" (eq .ID.String $autoload))}}
+      {{else}}
+        <p class="empty-inline">Nenhum material neste passo ainda.</p>
+      {{end}}
+    </div>
+    <details class="add-box">
+      <summary class="btn btn-dashed btn-block">{{icon "plus"}}Adicionar material</summary>
+      <form class="form-grid" method="post" action="/steps/{{$st.ID}}/resources">
+        <label class="span-2">Link <input type="url" name="url" required maxlength="2048" placeholder="https://www.youtube.com/watch?v=..."></label>
+        <label>Título <span class="optional">opcional</span><input name="title" maxlength="200"></label>
+        <label>Tipo
+          <select name="kind">
+            <option value="">Detectar pelo link</option>
+            <option value="youtube">Vídeo do YouTube</option>
+            <option value="course">Curso</option>
+            <option value="article">Artigo</option>
+            <option value="other">Outro</option>
+          </select>
+        </label>
+        <div class="span-2"><button class="btn btn-primary">{{icon "plus"}}Adicionar</button></div>
+      </form>
+    </details>
+  </section>
+
+  <section class="panel-section">
+    <div class="section-head">
+      <h3><label for="notes-{{$st.ID}}">Notas</label></h3>
+      <span id="notes-status-{{$st.ID}}" class="save-status" aria-live="polite"></span>
+    </div>
+    <textarea id="notes-{{$st.ID}}" class="notes" name="notes" rows="6" maxlength="20000" placeholder="O que aprendi, dúvidas, onde parei…" data-autosave hx-sync="this:queue last"
+      hx-post="/steps/{{$st.ID}}/notes" hx-trigger="input changed delay:1s, change" hx-target="#notes-status-{{$st.ID}}">{{$st.Notes}}</textarea>
+  </section>
+
+  <nav class="prevnext" aria-label="Passos vizinhos">
+    {{with .Prev}}<a class="pn pn-prev" href="/t/{{$.Detail.Slug}}?step={{.ID}}#panel">{{icon "arrow-left"}}<span><small>Anterior</small>{{.Title}}</span></a>{{else}}<span></span>{{end}}
+    {{with .Next}}<a class="pn pn-next" href="/t/{{$.Detail.Slug}}?step={{.ID}}#panel"><span><small>Próximo</small>{{.Title}}</span>{{icon "arrow-right"}}</a>{{end}}
+  </nav>
+</article>
+{{end}}

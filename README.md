@@ -1,0 +1,130 @@
+# trilhas
+
+> Self-hosted tracker for learning tracks: see where you stopped in each one,
+> resume YouTube videos at the exact second, and get reminded of the tracks you
+> forgot.
+
+Learning tracks planned with Claude end up scattered across conversations.
+`trilhas` keeps them in one place. Claude can create and update tracks through
+an MCP endpoint, tracks can be imported from YAML, and they can be edited by
+hand in a small htmx web UI.
+
+## Status
+
+Built in phases; each one ends with tests, lint and a Codex review.
+
+| Phase | Scope | State |
+|---|---|---|
+| 0 | Skeleton: config, migrations, Docker, Makefile | done |
+| 1 | Domain and database: `internal/track`, `internal/youtube`, sqlc queries | done |
+| 2 | Web UI (htmx): dashboard, roadmap, YouTube player with resume | done |
+| 3 | YAML import (UI and CLI) | done |
+| 4 | MCP endpoint for claude.ai | done |
+| 5 | Discord digest of stale tracks | done |
+
+Next: Kubernetes manifests and a Woodpecker pipeline, as in `recall`.
+
+## Architecture
+
+```text
+claude.ai ──HTTPS──▶ Funnel ──▶ tailscale sidecar ──127.0.0.1──▶ :8081  /mcp only (Bearer token)
+browser (tailnet) ──HTTPS :8443──▶ tailscale sidecar ──────────▶ :8080  web UI + /api/import (password login)
+                                                                   │
+                                          internal/track (rules) ──▶ PostgreSQL 16
+                                                                   │
+                                          internal/notify ──▶ Discord webhook
+```
+
+- Two listeners in one binary: only the MCP port is ever published to the
+  internet; the UI stays on the tailnet (and optionally the LAN).
+- A Tailscale sidecar in `compose.yaml` joins the tailnet as `trilhas`; the
+  app shares its network, so Serve and Funnel
+  ([`deploy/tailscale/serve.json`](deploy/tailscale/serve.json)) reach it on
+  127.0.0.1. It runs in userspace mode: no `/dev/net/tun` needed.
+- `internal/track` is the only place with business rules. The UI, the import
+  and the MCP tools are thin adapters over it.
+- YouTube links are checked through the public oEmbed endpoint, which catches
+  videos that do not exist. The server never fetches user-supplied URLs.
+
+### Rules
+
+- **Current step**: the first step in progress, otherwise the first one not
+  started, in module and step order.
+- **Progress**: (done + skipped) / total steps.
+- **Stale**: an active track with no activity for `STALE_DAYS`. Pausing a
+  track takes it off the stale list.
+- A video counts as watched at 90%. Playing a video or noting course progress
+  starts its step; starting a step of a paused track reactivates it; finishing
+  every step finishes the track.
+
+## Claude (MCP)
+
+The MCP listener (`MCP_ADDR`, port 8081) serves only `/mcp` and requires
+`Authorization: Bearer <MCP_TOKEN>`. Tools:
+
+| Tool | What it does |
+|---|---|
+| `list_tracks` | Progress, current step, next resource and stale flag of every track ("onde parei?") |
+| `get_track` | One track with every module, step and resource, with ids |
+| `create_track` | Creates a whole track; returns its URL and warnings about broken YouTube links |
+| `add_steps` | Appends steps to a module (created when missing) |
+| `add_resource` | Attaches a link to a step, e.g. to replace a broken video |
+| `update_step` | Changes a step's status and appends dated notes |
+| `update_track` | Pauses, finishes, archives or renames a track |
+
+Nothing can be deleted through MCP. Setting it up for claude.ai (Tailscale
+Funnel, connector header) is in [docs/OPERATIONS.md](docs/OPERATIONS.md).
+
+## Discord digest
+
+With `DISCORD_WEBHOOK_URL` set, the server posts once a day, from
+`DIGEST_HOUR` (in `TIMEZONE`), the list of stale tracks with their next step
+and link. Nothing is sent on days with no stale track; a failed post is
+retried 15 minutes later. Mentions are disabled, so a title cannot ping
+anyone.
+
+```sh
+docker compose exec app trilhas digest        # print what would be sent
+docker compose exec app trilhas digest --now  # send it now
+```
+
+## Importing a track
+
+Ask Claude for a track in the format shown on the `/import` page (the page
+has a ready prompt), then paste the whole answer there, or send a file:
+
+```sh
+export TRILHAS_URL=http://proxmox:8080 TRILHAS_API_TOKEN=...   # the server's API_TOKEN
+trilhas import docs/example-track.yaml
+pbpaste | trilhas import -                                     # from the clipboard
+```
+
+The format is the same as the MCP `create_track` input; see
+[`docs/example-track.yaml`](docs/example-track.yaml). Unknown keys are
+rejected, so typos do not vanish silently.
+
+## Development
+
+Requirements: Go 1.26 (see `mise.toml`), Docker (integration tests use
+testcontainers), `sqlc` and `golangci-lint`.
+
+```sh
+cp .env.example .env   # fill in the secrets
+make up                # PostgreSQL + app in Docker
+make test              # unit + integration tests
+make lint
+make sqlc              # after changing internal/db/queries or migrations
+```
+
+## Known limitations
+
+- Autosaved fields (video position, notes, course progress) are ordered per
+  page: a late request cannot overwrite a newer value from the same page.
+  Across two devices editing at the same time, the last save to arrive wins.
+- The same goes for notes typed on the page while Claude appends a note to
+  that step through MCP: the page's save replaces the whole field, so the
+  appended note can be lost (it is still in the Claude conversation).
+
+## License
+
+MIT
