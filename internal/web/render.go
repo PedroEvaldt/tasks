@@ -103,8 +103,10 @@ func templateFuncs(version string, now func() time.Time, loc *time.Location) tem
 			}
 			return *p
 		},
-		"date": func(t time.Time) string { return t.In(loc).Format("02/01/2006") },
-		"icon": icon,
+		"date":          func(t time.Time) string { return t.In(loc).Format("02/01/2006") },
+		"icon":          icon,
+		"markdown":      markdown,
+		"notesMarkdown": notesMarkdown,
 		// dict builds a map so a template can pass several values to another.
 		"dict": func(pairs ...any) (map[string]any, error) {
 			if len(pairs)%2 != 0 {

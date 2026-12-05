@@ -121,9 +121,6 @@ make sqlc              # after changing internal/db/queries or migrations
 - Autosaved fields (video position, notes, course progress) are ordered per
   page: a late request cannot overwrite a newer value from the same page.
   Across two devices editing at the same time, the last save to arrive wins.
-- The same goes for notes typed on the page while Claude appends a note to
-  that step through MCP: the page's save replaces the whole field, so the
-  appended note can be lost (it is still in the Claude conversation).
 
 ## License
 

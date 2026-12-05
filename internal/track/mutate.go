@@ -325,11 +325,13 @@ func (s *Service) UpdateStep(ctx context.Context, stepID uuid.UUID, patch StepPa
 	if patch.Description != nil {
 		checkText(&p, "", "descrição", *patch.Description, false, maxTextLen)
 	}
+	if patch.ClaudeNote != nil {
+		note := strings.TrimSpace(*patch.ClaudeNote)
+		patch.ClaudeNote = &note
+		checkNote(&p, note)
+	}
 	if patch.Notes != nil && utf8.RuneCountInString(*patch.Notes) > maxNotesLen {
 		p.add("", "notas passam de %d caracteres", maxNotesLen)
-	}
-	if patch.Notes != nil && patch.AppendNotes != nil {
-		p.add("", "use notes ou append_notes, não os dois")
 	}
 	if o := patch.NotesOrder; o != nil && (o.Seq < 0 || o.Session == "" || !validSession(o.Session)) {
 		p.add("", "ordem de gravação inválida")
@@ -355,21 +357,15 @@ func (s *Service) UpdateStep(ctx context.Context, stepID uuid.UUID, patch StepPa
 		} else if o := patch.NotesOrder; o != nil && patch.Notes != nil {
 			params.NotesSession, params.NotesSeq = &o.Session, &o.Seq
 		}
-		if patch.AppendNotes != nil {
-			notes := strings.TrimRight(row.Step.Notes, "\n")
-			if notes != "" {
-				notes += "\n\n"
-			}
-			notes += strings.TrimSpace(*patch.AppendNotes)
-			if utf8.RuneCountInString(notes) > maxNotesLen {
-				return &ValidationError{Problems: []string{fmt.Sprintf("notas passariam de %d caracteres", maxNotesLen)}}
-			}
-			patch.Notes = &notes
-		}
 		params.Notes = patch.Notes
 		step, err = q.UpdateStep(ctx, params)
 		if err != nil {
 			return fmt.Errorf("update step: %w", err)
+		}
+		if patch.ClaudeNote != nil {
+			if _, err := s.insertStepNote(ctx, q, row, *patch.ClaudeNote); err != nil {
+				return err
+			}
 		}
 		if patch.Status == nil || *patch.Status == row.Step.Status {
 			// Editing notes counts as studying, but is too frequent to log.
@@ -732,4 +728,69 @@ func ParseDirection(s string) (Direction, bool) {
 		return Down, true
 	}
 	return Up, false
+}
+
+// Limits for Claude's notes.
+const (
+	maxStepNoteLen = 4000
+	maxStepNotes   = 200
+)
+
+func checkNote(p *problems, body string) {
+	switch {
+	case body == "":
+		p.add("", "a nota está vazia")
+	case utf8.RuneCountInString(body) > maxStepNoteLen:
+		p.add("", "a nota passa de %d caracteres", maxStepNoteLen)
+	}
+}
+
+// insertStepNote adds a note from Claude inside the caller's transaction,
+// which already holds the track lock.
+func (s *Service) insertStepNote(ctx context.Context, q *dbq.Queries, row dbq.GetStepRow, body string) (dbq.StepNote, error) {
+	n, err := q.CountStepNotes(ctx, row.Step.ID)
+	if err != nil {
+		return dbq.StepNote{}, fmt.Errorf("count notes: %w", err)
+	}
+	if n >= maxStepNotes {
+		return dbq.StepNote{}, tooMany("no máximo %d notas do Claude por passo", maxStepNotes)
+	}
+	note, err := q.InsertStepNote(ctx, dbq.InsertStepNoteParams{StepID: row.Step.ID, Body: body, CreatedAt: s.now()})
+	if err != nil {
+		return dbq.StepNote{}, fmt.Errorf("insert note: %w", err)
+	}
+	return note, s.activity(ctx, q, row.TrackID, &row.Step.ID, nil, "note_added", map[string]any{"step": row.Step.Title})
+}
+
+// AddStepNote records a note from Claude on a step. It never touches the
+// user's own notes.
+func (s *Service) AddStepNote(ctx context.Context, stepID uuid.UUID, body string) (StepNote, error) {
+	body = strings.TrimSpace(body)
+	var p problems
+	checkNote(&p, body)
+	if err := p.err(); err != nil {
+		return StepNote{}, err
+	}
+	var note dbq.StepNote
+	err := s.inTx(ctx, func(q *dbq.Queries) error {
+		row, err := lockedStep(ctx, q, stepID)
+		if err != nil {
+			return err
+		}
+		note, err = s.insertStepNote(ctx, q, row, body)
+		return err
+	})
+	return toStepNote(note), err
+}
+
+// DeleteStepNote removes a note from Claude and returns its step ID.
+func (s *Service) DeleteStepNote(ctx context.Context, noteID uuid.UUID) (uuid.UUID, error) {
+	row, err := s.q.GetStepNote(ctx, noteID)
+	if err != nil {
+		return uuid.Nil, notFound(err)
+	}
+	if err := s.q.DeleteStepNote(ctx, noteID); err != nil {
+		return uuid.Nil, fmt.Errorf("delete note: %w", err)
+	}
+	return row.StepID, nil
 }

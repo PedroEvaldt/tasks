@@ -3,6 +3,7 @@
 package web_test
 
 import (
+	"encoding/json"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -292,5 +293,72 @@ func TestNotesBeaconAsMultipart(t *testing.T) {
 	st, _ := svc.GetStep(t.Context(), d.Modules[0].Steps[0].ID)
 	if st.Notes != strings.TrimSpace(long) && st.Notes != long {
 		t.Errorf("notes = %d chars, want the newest save", len(st.Notes))
+	}
+}
+
+func TestNotesAreRenderedAsMarkdown(t *testing.T) {
+	c, svc := newClient(t)
+	created, err := svc.CreateTrack(t.Context(), track.Input{
+		Title: "Markdown", Modules: []track.ModuleInput{{Title: "M", Steps: []track.StepInput{{
+			Title: "S", Description: "Use `ip neigh` para ver a tabela ARP",
+		}}}},
+	}, track.SourceManual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, _ := svc.GetDetail(t.Context(), created.Track.Slug)
+	stepID := d.Modules[0].Steps[0].ID
+	notes := "**importante**\n\n05/12/2026 (Claude): resumo\n<script>alert(1)</script>"
+	if _, err := svc.UpdateStep(t.Context(), stepID, track.StepPatch{Notes: &notes}); err != nil {
+		t.Fatal(err)
+	}
+
+	code, body := c.get("/t/" + created.Track.Slug + "?step=" + stepID.String())
+	if code != http.StatusOK {
+		t.Fatalf("track page = %d", code)
+	}
+	for _, want := range []string{"<code>ip neigh</code>", "<strong>importante</strong>", "<h3>05/12/2026 · Claude</h3>", "is-reading"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("track page misses %q", want)
+		}
+	}
+	if strings.Contains(body, "<script>alert") {
+		t.Error("raw HTML from notes reached the page")
+	}
+
+	code, raw := c.get("/steps/" + stepID.String() + "/notes")
+	var view struct{ HTML, Notes string }
+	if err := json.Unmarshal([]byte(raw), &view); err != nil || code != http.StatusOK {
+		t.Fatalf("notes view = %d %q (%v)", code, raw, err)
+	}
+	if !strings.Contains(view.HTML, "<strong>importante</strong>") || strings.Contains(view.HTML, "<script>alert") || view.Notes != notes {
+		t.Errorf("notes view = %+v", view)
+	}
+}
+
+func TestClaudeNotesShowAsCards(t *testing.T) {
+	c, svc := newClient(t)
+	created, _ := svc.CreateTrack(t.Context(), track.Input{
+		Title: "Cards", Modules: []track.ModuleInput{{Title: "M", Steps: []track.StepInput{{Title: "S"}}}},
+	}, track.SourceMCP)
+	d, _ := svc.GetDetail(t.Context(), created.Track.Slug)
+	stepID := d.Modules[0].Steps[0].ID
+	note, err := svc.AddStepNote(t.Context(), stepID, "Use `arp -a` e <MAC>")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, body := c.get("/t/" + created.Track.Slug + "?step=" + stepID.String())
+	for _, want := range []string{"Notas do Claude", "claude-note", "<code>arp -a</code>", "&lt;MAC&gt;", "/notes/" + note.ID.String() + "/delete"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page misses %q", want)
+		}
+	}
+	res := c.post("/notes/"+note.ID.String()+"/delete", nil)
+	if res.StatusCode != http.StatusSeeOther || !strings.Contains(res.Header.Get("Location"), stepID.String()) {
+		t.Fatalf("delete = %d %s", res.StatusCode, res.Header.Get("Location"))
+	}
+	if _, body = c.get("/t/" + created.Track.Slug + "?step=" + stepID.String()); strings.Contains(body, "Notas do Claude") {
+		t.Error("note still shown after delete")
 	}
 }

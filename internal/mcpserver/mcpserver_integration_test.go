@@ -123,9 +123,20 @@ func TestClaudeCreatesAndFollowsATrack(t *testing.T) {
 	var step updateStepOut
 	call(t, s, "update_step", map[string]any{"step_id": osi.ID, "status": "done", "append_note": "Sete camadas."}, &step)
 	call(t, s, "update_step", map[string]any{"step_id": osi.ID, "append_note": "Revisar a camada 4."}, &step)
-	if step.Step.Status != "done" || !strings.Contains(step.Step.Notes, "04/12/2026 (Claude): Sete camadas.") ||
-		!strings.HasSuffix(step.Step.Notes, "(Claude): Revisar a camada 4.") {
+	// Claude's notes are separate records; the user's own notes stay empty.
+	if step.Step.Status != "done" || step.Step.Notes != "" || len(step.Step.ClaudeNotes) != 2 ||
+		step.Step.ClaudeNotes[0].Body != "Sete camadas." || step.Step.ClaudeNotes[1].Body != "Revisar a camada 4." {
 		t.Errorf("step = %+v", step.Step)
+	}
+
+	// A guide goes to the description, which it replaces; the notes stay.
+	guide := "1. Instale o `wireshark-qt`\n2. Capture na interface de rede"
+	call(t, s, "update_step", map[string]any{"step_id": osi.ID, "description": guide}, &step)
+	if step.Step.Description != guide || len(step.Step.ClaudeNotes) != 2 {
+		t.Errorf("description update = %+v", step.Step)
+	}
+	if res := call(t, s, "update_step", map[string]any{"step_id": osi.ID}, nil); !res.IsError || !strings.Contains(errorText(res), "description") {
+		t.Errorf("an update with nothing to change must fail: %s", errorText(res))
 	}
 
 	// Steps appended to a new module.

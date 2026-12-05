@@ -47,6 +47,8 @@ func describe(a track.Activity) (iconName, text string) {
 		return "link", "Material adicionado"
 	case "resource_completed":
 		return "check", "Concluiu " + quoted("title")
+	case "note_added":
+		return "spark", "Claude anotou em " + quoted("step")
 	case "resource_updated":
 		return "note", "Anotou o progresso de um material"
 	case "step_status":

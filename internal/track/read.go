@@ -164,6 +164,14 @@ func (s *Service) getDetail(ctx context.Context, q *dbq.Queries, ref string) (De
 	for _, r := range res {
 		resByStep[r.StepID] = append(resByStep[r.StepID], toResource(r))
 	}
+	notes, err := q.ListStepNotesByTrack(ctx, t.ID)
+	if err != nil {
+		return Detail{}, fmt.Errorf("list notes: %w", err)
+	}
+	notesByStep := map[uuid.UUID][]StepNote{}
+	for _, n := range notes {
+		notesByStep[n.StepID] = append(notesByStep[n.StepID], toStepNote(n))
+	}
 	modIndex := map[uuid.UUID]int{}
 	d := Detail{Track: toTrack(t), Modules: make([]Module, 0, len(mods))}
 	for i, m := range mods {
@@ -180,6 +188,9 @@ func (s *Service) getDetail(ctx context.Context, q *dbq.Queries, ref string) (De
 		step.Resources = resByStep[st.ID]
 		if step.Resources == nil {
 			step.Resources = []Resource{}
+		}
+		if n := notesByStep[st.ID]; n != nil {
+			step.ClaudeNotes = n
 		}
 		d.Modules[i].Steps = append(d.Modules[i].Steps, step)
 		states = append(states, stepState{id: st.ID, title: st.Title, moduleTitle: d.Modules[i].Title, status: st.Status})
@@ -232,6 +243,13 @@ func getStep(ctx context.Context, q *dbq.Queries, stepID uuid.UUID) (StepDetail,
 	for _, r := range res {
 		sd.Resources = append(sd.Resources, toResource(r))
 	}
+	notes, err := q.ListStepNotesBySteps(ctx, []uuid.UUID{stepID})
+	if err != nil {
+		return StepDetail{}, fmt.Errorf("list notes: %w", err)
+	}
+	for _, n := range notes {
+		sd.ClaudeNotes = append(sd.ClaudeNotes, toStepNote(n))
+	}
 	return sd, nil
 }
 
@@ -277,8 +295,12 @@ func toStep(st dbq.Step) Step {
 	return Step{
 		ID: st.ID, ModuleID: st.ModuleID, Position: int(st.Position), Title: st.Title,
 		Description: st.Description, Status: st.Status, Notes: st.Notes, CompletedAt: st.CompletedAt,
-		Resources: []Resource{},
+		Resources: []Resource{}, ClaudeNotes: []StepNote{},
 	}
+}
+
+func toStepNote(n dbq.StepNote) StepNote {
+	return StepNote{ID: n.ID, Body: n.Body, CreatedAt: n.CreatedAt}
 }
 
 func toResource(r dbq.Resource) Resource {

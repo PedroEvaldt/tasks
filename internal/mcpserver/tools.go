@@ -53,9 +53,30 @@ type stepOut struct {
 	Title       string        `json:"title"`
 	Description string        `json:"description,omitempty"`
 	Status      string        `json:"status"`
-	Notes       string        `json:"notes,omitempty"`
+	Notes       string        `json:"notes,omitempty" jsonschema:"the user's own notes (read-only for Claude)"`
+	ClaudeNotes []noteOut     `json:"claude_notes" jsonschema:"notes Claude added with append_note, oldest first"`
 	Current     bool          `json:"current,omitempty"`
 	Resources   []resourceOut `json:"resources"`
+}
+
+type noteOut struct {
+	ID        string `json:"id"`
+	Body      string `json:"body"`
+	CreatedAt string `json:"created_at"`
+}
+
+func toStepOut(st track.Step) stepOut {
+	out := stepOut{
+		ID: st.ID.String(), Title: st.Title, Description: st.Description, Status: st.Status,
+		Notes: st.Notes, Current: st.Current, Resources: []resourceOut{}, ClaudeNotes: []noteOut{},
+	}
+	for _, r := range st.Resources {
+		out.Resources = append(out.Resources, toResourceOut(r))
+	}
+	for _, n := range st.ClaudeNotes {
+		out.ClaudeNotes = append(out.ClaudeNotes, noteOut{ID: n.ID.String(), Body: n.Body, CreatedAt: n.CreatedAt.UTC().Format(time.RFC3339)})
+	}
+	return out
 }
 
 type moduleOut struct {
@@ -145,17 +166,12 @@ func (t *tools) detail(ctx context.Context, ref string) (trackOut, error) {
 	for _, m := range d.Modules {
 		mo := moduleOut{ID: m.ID.String(), Title: m.Title, Steps: []stepOut{}}
 		for _, st := range m.Steps {
-			so := stepOut{
-				ID: st.ID.String(), Title: st.Title, Description: st.Description, Status: st.Status,
-				Notes: st.Notes, Current: st.Current, Resources: []resourceOut{},
-			}
 			for _, r := range st.Resources {
-				so.Resources = append(so.Resources, toResourceOut(r))
 				if st.Current && next == nil && r.CompletedAt == nil {
 					next = &r
 				}
 			}
-			mo.Steps = append(mo.Steps, so)
+			mo.Steps = append(mo.Steps, toStepOut(st))
 		}
 		out.Modules = append(out.Modules, mo)
 	}
@@ -250,9 +266,10 @@ func (t *tools) addResource(ctx context.Context, _ *mcp.CallToolRequest, in addR
 // update_step
 
 type updateStepIn struct {
-	StepID     string `json:"step_id" jsonschema:"step id from get_track"`
-	Status     string `json:"status,omitempty" jsonschema:"todo, doing, done or skipped"`
-	AppendNote string `json:"append_note,omitempty" jsonschema:"short text appended to the step notes with today's date; existing notes are kept"`
+	StepID      string `json:"step_id" jsonschema:"step id from get_track"`
+	Status      string `json:"status,omitempty" jsonschema:"todo, doing, done or skipped"`
+	Description string `json:"description,omitempty" jsonschema:"new step description in Markdown: what to study and how (guides, commands). Replaces the current one"`
+	AppendNote  string `json:"append_note,omitempty" jsonschema:"short Markdown note saved as a separate, dated Claude note; the user's own notes are never changed"`
 }
 
 type updateStepOut struct {
@@ -272,16 +289,20 @@ func (t *tools) updateStep(ctx context.Context, _ *mcp.CallToolRequest, in updat
 	if s := strings.TrimSpace(in.Status); s != "" {
 		patch.Status = &s
 	}
-	if note := strings.TrimSpace(in.AppendNote); note != "" {
-		if utf8.RuneCountInString(note) > maxNoteLen {
-			return nil, updateStepOut{}, t.toolError(&track.ValidationError{Problems: []string{"append_note passa de 2000 caracteres"}}, "passo")
-		}
-		dated := t.now().In(t.loc).Format("02/01/2006") + " (Claude): " + note
-		patch.AppendNotes = &dated
+	note := strings.TrimSpace(in.AppendNote)
+	if utf8.RuneCountInString(note) > maxNoteLen {
+		return nil, updateStepOut{}, t.toolError(&track.ValidationError{Problems: []string{"append_note passa de 2000 caracteres"}}, "passo")
 	}
-	if patch.Status == nil && patch.AppendNotes == nil {
-		return nil, updateStepOut{}, t.toolError(&track.ValidationError{Problems: []string{"informe status ou append_note"}}, "passo")
+	if d := strings.TrimSpace(in.Description); d != "" {
+		patch.Description = &d
 	}
+	if note != "" {
+		patch.ClaudeNote = &note
+	}
+	if patch.Status == nil && patch.Description == nil && patch.ClaudeNote == nil {
+		return nil, updateStepOut{}, t.toolError(&track.ValidationError{Problems: []string{"informe status, description ou append_note"}}, "passo")
+	}
+	// One transaction: status, description and note apply together or not at all.
 	if _, err := t.svc.UpdateStep(ctx, stepID, patch); err != nil {
 		return nil, updateStepOut{}, t.toolError(err, "passo")
 	}
@@ -293,18 +314,7 @@ func (t *tools) updateStep(ctx context.Context, _ *mcp.CallToolRequest, in updat
 	if err != nil {
 		return nil, updateStepOut{}, t.toolError(err, "trilha")
 	}
-	out := updateStepOut{
-		Step: stepOut{
-			ID: sd.ID.String(), Title: sd.Title, Description: sd.Description, Status: sd.Status, Notes: sd.Notes,
-			Resources: []resourceOut{},
-		},
-		TrackStatus: tr.Status,
-		URL:         t.trackURL(tr.Slug),
-	}
-	for _, r := range sd.Resources {
-		out.Step.Resources = append(out.Step.Resources, toResourceOut(r))
-	}
-	return nil, out, nil
+	return nil, updateStepOut{Step: toStepOut(sd.Step), TrackStatus: tr.Status, URL: t.trackURL(tr.Slug)}, nil
 }
 
 // update_track

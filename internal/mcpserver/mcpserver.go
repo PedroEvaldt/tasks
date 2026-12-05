@@ -28,7 +28,8 @@ const Instructions = `Trilhas keeps the user's learning tracks (study plans) and
 - When the user asks for a study plan or learning track, call list_tracks first to avoid duplicates, then create_track with ordered modules, steps and resources.
 - Prefer single YouTube video links and courses you are confident exist. YouTube links are checked: any reported in warnings as unavailable must be replaced (add_resource on the same step) or mentioned to the user.
 - To answer "onde parei?" / "o que estudar agora?", call list_tracks: each track has its current step and the next resource. Stale tracks are the ones the user forgot; suggest resuming or pausing them.
-- When the user reports progress ("terminei", "pulei", "comecei"), call update_step. Use append_note for short summaries of what they learned.
+- When the user reports progress ("terminei", "pulei", "comecei"), call update_step.
+- Step descriptions and notes are rendered as Markdown (lists, **bold**, inline code, code blocks, links). Put what to study and how — guides, step-by-step instructions, commands — in the step description (update_step with description, which replaces it; read the current one with get_track first and keep what still matters). Use append_note only for short records of what the user learned or decided: each one is saved as a separate, dated Claude note, and the user's own notes are never changed.
 - Never invent ids: take them from list_tracks or get_track. Always give the user the url of the track you touched.
 - Deleting is only possible in the web UI.`
 
@@ -99,7 +100,7 @@ func NewServer(opts Options) *mcp.Server {
 	}, t.addResource)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "update_step",
-		Description: "Record progress on a step: change its status and/or append a dated note.",
+		Description: "Update a step: change its status, replace its Markdown description (guides, how-tos), and/or append a short dated note.",
 		Annotations: write,
 	}, t.updateStep)
 	mcp.AddTool(s, &mcp.Tool{

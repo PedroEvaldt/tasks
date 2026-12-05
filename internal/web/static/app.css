@@ -328,7 +328,7 @@ details.group > summary:hover h2 { color: var(--accent); }
 .hero-title { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
 .goal { display: flex; gap: 0.5rem; align-items: flex-start; font-size: 0.96rem; }
 .goal .icon { color: var(--accent); margin-top: 0.15rem; }
-.hero-desc { color: var(--muted); white-space: pre-line; font-size: 0.92rem; }
+.hero-desc { color: var(--muted); font-size: 0.92rem; }
 .meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin-top: 0.35rem; }
 .hero-side { display: flex; flex-direction: column; align-items: center; gap: 0.9rem; flex: none; }
 .hero-actions { display: flex; gap: 0.4rem; align-items: center; }
@@ -400,7 +400,7 @@ details.group > summary:hover h2 { color: var(--accent); }
 .segmented .seg-todo.on { color: var(--accent); }
 .segmented .seg-doing.on { color: var(--doing); }
 .segmented .seg-done.on { color: var(--done); }
-.step-desc { color: var(--muted); white-space: pre-line; margin-top: 1rem; }
+.step-desc { margin-top: 1rem; }
 .panel-section { margin-top: 1.75rem; }
 .save-status { font-size: 0.78rem; color: var(--faint); font-weight: 400; }
 textarea.notes { min-height: 9rem; }
@@ -450,6 +450,55 @@ textarea.notes { min-height: 9rem; }
 .pn small { font-size: 0.72rem; font-weight: 600; color: var(--faint); text-transform: uppercase; letter-spacing: 0.05em; }
 .pn .icon { color: var(--muted); }
 .pn-next { grid-column: 2; justify-content: flex-end; text-align: right; }
+
+/* ---------- Markdown (descriptions and notes) ---------- */
+.md { font-size: 0.93rem; line-height: 1.62; overflow-wrap: anywhere; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p, .md ul, .md ol, .md pre, .md blockquote, .md table { margin: 0 0 0.7rem; }
+.md ul, .md ol { padding-left: 1.4rem; }
+.md li + li { margin-top: 0.3rem; }
+.md li > p { margin: 0; }
+.md li::marker { color: var(--faint); }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { font-size: 0.95rem; font-weight: 680; margin: 1.1rem 0 0.45rem; }
+.md strong { font-weight: 650; }
+.md a { text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
+.md code, .md pre { font-variant-ligatures: none; }
+.md code { font-family: var(--mono); font-size: 0.84em; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 0.08em 0.38em; }
+.md pre { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 0.75rem 0.9rem; overflow-x: auto; }
+.md pre code { background: none; border: 0; padding: 0; font-size: 0.82rem; }
+.md blockquote { border-left: 3px solid var(--border-strong); padding-left: 0.85rem; color: var(--muted); }
+.md hr { border: 0; border-top: 1px solid var(--border); margin: 1rem 0; }
+.md table { border-collapse: collapse; display: block; overflow-x: auto; }
+.md th, .md td { border: 1px solid var(--border); padding: 0.35rem 0.6rem; text-align: left; }
+.md input[type="checkbox"] { width: auto; margin: 0 0.4rem 0 0; vertical-align: -1px; }
+
+/* Notes: rendered for reading, a textarea for editing. */
+.notes-tools { display: flex; align-items: center; gap: 0.4rem; }
+.notes-box .notes-view, .notes-box .notes-edit, .notes-box .notes-done { display: none; }
+.notes-box.is-reading .notes-view { display: block; }
+.notes-box.is-reading .notes-edit { display: inline-flex; }
+.notes-box.is-reading textarea { display: none; }
+.notes-box.is-editing .notes-done { display: inline-flex; }
+.notes-box.is-editing .notes-edit, .notes-box.is-editing .notes-view { display: none; }
+.notes-view { padding: 1rem 1.15rem; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+/* Entries appended by Claude start with "### dd/mm/aaaa · Claude". */
+.notes-view h3 {
+  display: flex; align-items: center; gap: 0.5rem; margin: 1.1rem 0 0.55rem; padding-top: 1rem;
+  border-top: 1px dashed var(--border-strong);
+  font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted);
+}
+.notes-view h3::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-2); flex: none; }
+.notes-view > h3:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+
+/* Claude's notes: separate records, one card each. */
+.claude-notes { display: flex; flex-direction: column; gap: 0.75rem; }
+.claude-note { position: relative; padding: 0.85rem 1rem 1rem; border: 1px solid var(--border); border-left: 3px solid var(--accent-2); border-radius: 12px; background: var(--surface); }
+.claude-note:has(details.menu[open]) { z-index: 5; }
+.claude-note-head { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.5rem; }
+.claude-note-head details.menu { margin-left: auto; }
+.claude-badge { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.75rem; font-weight: 650; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 0.12rem 0.55rem; }
+.claude-badge .icon { width: 13px; height: 13px; }
 
 /* ---------- Login ---------- */
 .auth { min-height: calc(100vh - 6rem); display: grid; place-items: center; }

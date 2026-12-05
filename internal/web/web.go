@@ -120,6 +120,8 @@ func (s *Server) Handler() http.Handler {
 	private.HandleFunc("POST /steps/{id}/status", s.stepStatus)
 	private.HandleFunc("POST /steps/{id}/edit", s.editStep)
 	private.HandleFunc("POST /steps/{id}/notes", s.stepNotes)
+	private.HandleFunc("GET /steps/{id}/notes", s.stepNotesView)
+	private.HandleFunc("POST /notes/{id}/delete", s.deleteStepNote)
 	private.HandleFunc("POST /steps/{id}/move", s.moveStep)
 	private.HandleFunc("POST /steps/{id}/delete", s.deleteStep)
 	private.HandleFunc("POST /steps/{id}/resources", s.addResource)

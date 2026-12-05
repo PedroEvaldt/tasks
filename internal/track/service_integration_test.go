@@ -581,3 +581,91 @@ func TestUncheckedVideosAreReported(t *testing.T) {
 		t.Errorf("link status = %s, want unchecked", r.LinkStatus)
 	}
 }
+
+func TestClaudeNotesAreSeparateFromUserNotes(t *testing.T) {
+	svc, _, _ := newService(t)
+	ctx := context.Background()
+	created, _ := svc.CreateTrack(ctx, sampleInput(), track.SourceMCP)
+	d, _ := svc.GetDetail(ctx, created.Track.Slug)
+	stepID := d.Modules[0].Steps[0].ID
+
+	mine := "minhas anotações"
+	if _, err := svc.UpdateStep(ctx, stepID, track.StepPatch{Notes: &mine}); err != nil {
+		t.Fatal(err)
+	}
+	note, err := svc.AddStepNote(ctx, stepID, "  **Resumo** do Claude  ")
+	if err != nil || note.Body != "**Resumo** do Claude" {
+		t.Fatalf("AddStepNote = %+v, %v", note, err)
+	}
+
+	// Saving the notes box (with the text the page had) leaves Claude's note alone.
+	stale := "minhas anotações, editadas"
+	if _, err := svc.UpdateStep(ctx, stepID, track.StepPatch{Notes: &stale}); err != nil {
+		t.Fatal(err)
+	}
+	sd, _ := svc.GetStep(ctx, stepID)
+	if sd.Notes != stale || len(sd.ClaudeNotes) != 1 || sd.ClaudeNotes[0].ID != note.ID {
+		t.Fatalf("step = notes %q, claude %+v", sd.Notes, sd.ClaudeNotes)
+	}
+	d, _ = svc.GetDetail(ctx, created.Track.Slug)
+	if got := d.Modules[0].Steps[0].ClaudeNotes; len(got) != 1 || len(d.Modules[0].Steps[1].ClaudeNotes) != 0 {
+		t.Errorf("detail notes = %+v", got)
+	}
+
+	var ve *track.ValidationError
+	if _, err := svc.AddStepNote(ctx, stepID, "   "); !errors.As(err, &ve) {
+		t.Errorf("empty note: %v", err)
+	}
+	if _, err := svc.AddStepNote(ctx, stepID, strings.Repeat("a", 4001)); !errors.As(err, &ve) {
+		t.Errorf("long note: %v", err)
+	}
+	if _, err := svc.AddStepNote(ctx, uuid.New(), "x"); !errors.Is(err, track.ErrNotFound) {
+		t.Errorf("unknown step: %v", err)
+	}
+
+	gotStep, err := svc.DeleteStepNote(ctx, note.ID)
+	if err != nil || gotStep != stepID {
+		t.Fatalf("DeleteStepNote = %v, %v", gotStep, err)
+	}
+	if sd, _ := svc.GetStep(ctx, stepID); len(sd.ClaudeNotes) != 0 || sd.Notes != stale {
+		t.Errorf("after delete: %+v", sd)
+	}
+	if _, err := svc.DeleteStepNote(ctx, note.ID); !errors.Is(err, track.ErrNotFound) {
+		t.Errorf("second delete: %v", err)
+	}
+}
+
+func TestUpdateStepWithNoteIsAtomic(t *testing.T) {
+	svc, _, _ := newService(t)
+	ctx := context.Background()
+	created, _ := svc.CreateTrack(ctx, sampleInput(), track.SourceMCP)
+	d, _ := svc.GetDetail(ctx, created.Track.Slug)
+	stepID := d.Modules[0].Steps[0].ID
+
+	done, note := track.StepDone, "Resumo."
+	if _, err := svc.UpdateStep(ctx, stepID, track.StepPatch{Status: &done, ClaudeNote: &note}); err != nil {
+		t.Fatal(err)
+	}
+	sd, _ := svc.GetStep(ctx, stepID)
+	if sd.Status != track.StepDone || len(sd.ClaudeNotes) != 1 {
+		t.Fatalf("both changes should apply: %+v", sd)
+	}
+
+	// A note that cannot be stored must roll back the status change too.
+	doing, empty := track.StepDoing, "   "
+	var ve *track.ValidationError
+	if _, err := svc.UpdateStep(ctx, stepID, track.StepPatch{Status: &doing, ClaudeNote: &empty}); !errors.As(err, &ve) {
+		t.Fatalf("empty note should fail: %v", err)
+	}
+	for range 199 {
+		if _, err := svc.AddStepNote(ctx, stepID, "x"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := svc.UpdateStep(ctx, stepID, track.StepPatch{Status: &doing, ClaudeNote: &note}); !errors.As(err, &ve) {
+		t.Fatalf("note over the limit should fail: %v", err)
+	}
+	if sd, _ := svc.GetStep(ctx, stepID); sd.Status != track.StepDone || len(sd.ClaudeNotes) != 200 {
+		t.Errorf("failed update must change nothing: status %s, %d notes", sd.Status, len(sd.ClaudeNotes))
+	}
+}

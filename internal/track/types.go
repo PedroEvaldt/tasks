@@ -93,7 +93,7 @@ type ModuleInput struct {
 // StepInput is one thing to study.
 type StepInput struct {
 	Title       string          `json:"title" yaml:"title" jsonschema:"step title"`
-	Description string          `json:"description,omitempty" yaml:"description,omitempty" jsonschema:"what to study or do in this step"`
+	Description string          `json:"description,omitempty" yaml:"description,omitempty" jsonschema:"what to study or do in this step, in Markdown"`
 	Resources   []ResourceInput `json:"resources,omitempty" yaml:"resources,omitempty" jsonschema:"links to study this step"`
 }
 
@@ -112,15 +112,15 @@ type Patch struct {
 	Status      *string
 }
 
-// StepPatch changes the fields that are set. AppendNotes adds a paragraph
-// to the notes inside the same locked transaction, so it never loses an edit
-// made at the same time; it cannot be combined with Notes.
+// StepPatch changes the fields that are set. Notes are the user's own; notes
+// from Claude are separate records: ClaudeNote adds one in the same
+// transaction as the other changes, so either everything applies or nothing.
 type StepPatch struct {
 	Title       *string
 	Description *string
 	Notes       *string
-	AppendNotes *string
 	Status      *string
+	ClaudeNote  *string
 	// NotesOrder, with Notes, drops a save older than one already stored
 	// from the same page (autosave requests can arrive out of order).
 	NotesOrder *WriteOrder
@@ -212,6 +212,16 @@ type Step struct {
 	CompletedAt *time.Time `json:"completed_at,omitempty"`
 	Current     bool       `json:"current,omitempty"`
 	Resources   []Resource `json:"resources"`
+	// ClaudeNotes are the notes Claude added, oldest first.
+	ClaudeNotes []StepNote `json:"claude_notes"`
+}
+
+// StepNote is a note Claude added to a step. It is kept apart from the
+// user's notes so that saving the notes box can never overwrite it.
+type StepNote struct {
+	ID        uuid.UUID `json:"id"`
+	Body      string    `json:"body"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // StepDetail is a step with the names of its track and module.

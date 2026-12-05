@@ -192,7 +192,7 @@
     <button name="status" value="skipped" class="seg-skipped{{if eq $st.Status "skipped"}} on{{end}}"{{if eq $st.Status "skipped"}} aria-pressed="true"{{end}}>{{icon "skip"}}Pular</button>
   </form>
 
-  {{with $st.Description}}<p class="step-desc">{{.}}</p>{{end}}
+  {{with $st.Description}}<div class="md step-desc">{{markdown .}}</div>{{end}}
 
   <section class="panel-section">
     <div class="section-head">
@@ -226,14 +226,53 @@
     </details>
   </section>
 
-  <section class="panel-section">
+  {{/* Notes: read as Markdown; "Editar" swaps in the autosaved textarea
+       (app.js). With no notes yet the textarea shows right away. */}}
+  <section class="panel-section notes-box{{if $st.Notes}} is-reading{{end}}" data-notes data-notes-url="/steps/{{$st.ID}}/notes">
     <div class="section-head">
       <h3><label for="notes-{{$st.ID}}">Notas</label></h3>
-      <span id="notes-status-{{$st.ID}}" class="save-status" aria-live="polite"></span>
+      <div class="notes-tools">
+        <span id="notes-status-{{$st.ID}}" class="save-status" aria-live="polite"></span>
+        <button type="button" class="btn btn-sm btn-ghost notes-edit" data-notes-edit>{{icon "edit"}}Editar</button>
+        <button type="button" class="btn btn-sm notes-done" data-notes-done>{{icon "check"}}Pronto</button>
+      </div>
     </div>
-    <textarea id="notes-{{$st.ID}}" class="notes" name="notes" rows="6" maxlength="20000" placeholder="O que aprendi, dúvidas, onde parei…" data-autosave hx-sync="this:queue last"
+    <div class="md notes-view" data-notes-view>{{notesMarkdown $st.Notes}}</div>
+    <textarea id="notes-{{$st.ID}}" class="notes" name="notes" rows="8" maxlength="20000" placeholder="O que aprendi, dúvidas, onde parei… (aceita Markdown: listas, **negrito**, `código`)" data-autosave hx-sync="this:queue last"
       hx-post="/steps/{{$st.ID}}/notes" hx-trigger="input changed delay:1s, change" hx-target="#notes-status-{{$st.ID}}">{{$st.Notes}}</textarea>
   </section>
+
+  {{with $st.ClaudeNotes}}
+  <section class="panel-section">
+    <div class="section-head">
+      <h3>Notas do Claude</h3>
+      <span class="muted small">{{plural (len .) "nota" "notas"}}</span>
+    </div>
+    <div class="claude-notes">
+      {{range .}}
+      <article class="claude-note">
+        <header class="claude-note-head">
+          <span class="claude-badge">{{icon "spark"}}Claude</span>
+          <time class="muted small">{{date .CreatedAt}}</time>
+          <details class="menu">
+            <summary class="btn btn-ghost btn-icon btn-sm" aria-label="Opções da nota">{{icon "more"}}</summary>
+            <div class="menu-panel">
+              <details class="confirm">
+                <summary class="menu-item danger">{{icon "trash"}}Remover nota…</summary>
+                <form method="post" action="/notes/{{.ID}}/delete" class="confirm-box">
+                  <p>Remove esta nota do Claude. Não dá para desfazer.</p>
+                  <button class="btn btn-sm btn-danger">Remover</button>
+                </form>
+              </details>
+            </div>
+          </details>
+        </header>
+        <div class="md">{{markdown .Body}}</div>
+      </article>
+      {{end}}
+    </div>
+  </section>
+  {{end}}
 
   <nav class="prevnext" aria-label="Passos vizinhos">
     {{with .Prev}}<a class="pn pn-prev" href="/t/{{$.Detail.Slug}}?step={{.ID}}#panel">{{icon "arrow-left"}}<span><small>Anterior</small>{{.Title}}</span></a>{{else}}<span></span>{{end}}

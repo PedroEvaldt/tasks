@@ -258,6 +258,40 @@ func writeOrder(r *http.Request) (*track.WriteOrder, bool) {
 	return &track.WriteOrder{Session: session, Seq: seq}, true
 }
 
+// stepNotesView returns the notes both rendered and as text, so the page can
+// show the reading view and resync its editor with what the server holds
+// (Claude may have appended a note meanwhile).
+func (s *Server) stepNotesView(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	sd, err := s.svc.GetStep(r.Context(), id)
+	if err != nil {
+		s.fail(w, r, err, "/")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(map[string]string{"html": string(notesMarkdown(sd.Notes)), "notes": sd.Notes})
+}
+
+// deleteStepNote removes one of Claude's notes.
+func (s *Server) deleteStepNote(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	stepID, err := s.svc.DeleteStepNote(r.Context(), id)
+	if err != nil {
+		s.fail(w, r, err, "/")
+		return
+	}
+	s.backToStep(w, r, stepID)
+}
+
 // stepNotes is the htmx autosave of the notes box.
 func (s *Server) stepNotes(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r)

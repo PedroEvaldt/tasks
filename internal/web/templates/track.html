@@ -8,7 +8,7 @@
       <span class="badge status-{{$d.Status}}">{{trackStatus $d.Status}}</span>
     </div>
     {{with $d.Goal}}<p class="goal">{{icon "target"}}<span>{{.}}</span></p>{{end}}
-    {{with $d.Description}}<p class="hero-desc">{{.}}</p>{{end}}
+    {{with $d.Description}}<div class="md hero-desc">{{markdown .}}</div>{{end}}
     <div class="meta-row">
       <span class="chip">{{if eq $d.Source "mcp"}}{{icon "spark"}}{{else if eq $d.Source "import"}}{{icon "upload"}}{{else}}{{icon "edit"}}{{end}}{{source $d.Source}} em {{date $d.CreatedAt}}</span>
       <span class="chip">{{icon "clock"}}última atividade {{ago $d.LastActivityAt}}</span>

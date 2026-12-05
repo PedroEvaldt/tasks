@@ -65,6 +65,13 @@ type Step struct {
 	NotesSeq     *int64
 }
 
+type StepNote struct {
+	ID        uuid.UUID
+	StepID    uuid.UUID
+	Body      string
+	CreatedAt time.Time
+}
+
 type Track struct {
 	ID             uuid.UUID
 	Slug           string
