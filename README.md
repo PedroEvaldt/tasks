@@ -27,7 +27,7 @@ Next: Kubernetes manifests and a Woodpecker pipeline, as in `recall`.
 ## Architecture
 
 ```text
-claude.ai ──HTTPS──▶ Funnel ──▶ tailscale sidecar ──127.0.0.1──▶ :8081  /mcp only (Bearer token)
+claude.ai ──HTTPS──▶ Funnel ──▶ tailscale sidecar ──compose net──▶ :8081  /mcp only (Bearer token)
 browser (tailnet) ──HTTPS :8443──▶ tailscale sidecar ──────────▶ :8080  web UI + /api/import (password login)
                                                                    │
                                           internal/track (rules) ──▶ PostgreSQL 16
@@ -37,10 +37,10 @@ browser (tailnet) ──HTTPS :8443──▶ tailscale sidecar ─────�
 
 - Two listeners in one binary: only the MCP port is ever published to the
   internet; the UI stays on the tailnet (and optionally the LAN).
-- A Tailscale sidecar in `compose.yaml` joins the tailnet as `trilhas`; the
-  app shares its network, so Serve and Funnel
-  ([`deploy/tailscale/serve.json`](deploy/tailscale/serve.json)) reach it on
-  127.0.0.1. It runs in userspace mode: no `/dev/net/tun` needed.
+- A Tailscale sidecar in `compose.yaml` joins the tailnet as `trilhas` and
+  proxies to the app over the compose network
+  ([`deploy/tailscale/serve.json`](deploy/tailscale/serve.json)). It runs in
+  userspace mode: no `/dev/net/tun` needed.
 - `internal/track` is the only place with business rules. The UI, the import
   and the MCP tools are thin adapters over it.
 - YouTube links are checked through the public oEmbed endpoint, which catches

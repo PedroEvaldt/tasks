@@ -22,11 +22,15 @@ fmt:
 sqlc:
 	sqlc generate
 
+# Local development: compose.dev.yaml also publishes PostgreSQL on
+# 127.0.0.1:5433 for `make run`. On the server, use plain `docker compose`.
+DEV_COMPOSE = docker compose -f compose.yaml -f compose.dev.yaml
+
 up:
-	docker compose up -d --build
+	$(DEV_COMPOSE) up -d --build
 
 down:
-	docker compose down
+	$(DEV_COMPOSE) down
 
 logs:
-	docker compose logs -f app
+	$(DEV_COMPOSE) logs -f app

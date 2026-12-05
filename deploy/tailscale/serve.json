@@ -5,10 +5,10 @@
   },
   "Web": {
     "${TS_CERT_DOMAIN}:443": {
-      "Handlers": { "/": { "Proxy": "http://127.0.0.1:8081" } }
+      "Handlers": { "/": { "Proxy": "http://app:8081" } }
     },
     "${TS_CERT_DOMAIN}:8443": {
-      "Handlers": { "/": { "Proxy": "http://127.0.0.1:8080" } }
+      "Handlers": { "/": { "Proxy": "http://app:8080" } }
     }
   },
   "AllowFunnel": {

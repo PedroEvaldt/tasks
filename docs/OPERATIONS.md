@@ -9,8 +9,8 @@ you (tailnet) ── https://trilhas.<tailnet>.ts.net:8443 ───────
 ```
 
 The sidecar (`tailscale` in `compose.yaml`) joins your tailnet as the
-machine `trilhas`. The app shares its network, so Serve and Funnel reach it
-on 127.0.0.1. Only `/mcp` (behind the Bearer token) is public; the UI is
+machine `trilhas` and proxies to the app over the compose network
+(`deploy/tailscale/serve.json`). Only `/mcp` (behind the Bearer token) is public; the UI is
 reachable only from devices on your tailnet. No router port is opened.
 
 ## 1. LXC container
@@ -65,6 +65,7 @@ Fill in `.env` (generate each secret with `openssl rand -hex 32`):
 | `TS_AUTHKEY` | the key from step 2 |
 | `PUBLIC_UI_URL` | `https://trilhas.<tailnet>.ts.net:8443` |
 | `UI_BIND` | `127.0.0.1` (tailnet only) or the container's LAN IP for plain-HTTP LAN access |
+| `UI_PORT` | host port for that access, if 8080 is taken (default 8080) |
 | `DISCORD_WEBHOOK_URL` | optional, see step 6 |
 
 ```sh
@@ -170,5 +171,9 @@ git pull && docker compose up -d --build
 ```
 
 Migrations run on startup; the app refuses to start if one fails. The app
-shares the sidecar's network: if the sidecar is recreated (for example
-after changing its image), `docker compose up -d` recreates the app too.
+and the sidecar have separate networks, so either can be restarted or
+recreated on its own.
+
+No port of the database or of the MCP listener is published on the host.
+The only host port is the optional UI port (`UI_BIND`:`UI_PORT`); if 8080 is
+taken on the host, set `UI_PORT` to a free one.

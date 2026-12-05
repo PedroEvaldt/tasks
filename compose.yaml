@@ -8,23 +8,23 @@ services:
       POSTGRES_DB: trilhas
     volumes:
       - pgdata:/var/lib/postgresql/data
-    ports:
-      # Only for `make run` and backups from the host.
-      - "127.0.0.1:5433:5432"
+    # No host port: the app reaches it on the compose network and backups use
+    # `docker compose exec`. compose.dev.yaml publishes it for `make run`.
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U trilhas -d trilhas"]
       interval: 5s
       timeout: 3s
       retries: 10
 
-  # Tailscale sidecar: joins the tailnet as the machine "trilhas". The app
-  # shares its network, so Serve/Funnel reach the app on 127.0.0.1:
-  #   https://trilhas.<tailnet>.ts.net       -> :8081 (MCP), public via Funnel
-  #   https://trilhas.<tailnet>.ts.net:8443  -> :8080 (UI), tailnet only
+  # Tailscale sidecar: joins the tailnet as the machine "trilhas" and proxies
+  # to the app over the compose network (deploy/tailscale/serve.json):
+  #   https://trilhas.<tailnet>.ts.net       -> app:8081 (MCP), public via Funnel
+  #   https://trilhas.<tailnet>.ts.net:8443  -> app:8080 (UI), tailnet only
+  # The app keeps its own network (no network_mode sharing), so restarting or
+  # recreating either container never strands the other.
   # Userspace networking (the image default) needs no /dev/net/tun, so it
-  # runs in an LXC with nesting and nothing else.
-  # Without TS_AUTHKEY it just waits for a login and the app still works
-  # locally through the published port below.
+  # runs in an LXC with nesting and nothing else. Without TS_AUTHKEY it just
+  # waits for a login; the app works without it.
   tailscale:
     image: tailscale/tailscale:v1.104.7
     hostname: ${TS_HOSTNAME:-trilhas}
@@ -42,10 +42,6 @@ services:
       - tsstate:/var/lib/tailscale
       # A directory, not a single file, so config changes are picked up.
       - ./deploy/tailscale:/config:ro
-    ports:
-      # Optional LAN access to the UI. Ports live here because the app uses
-      # this container's network.
-      - "${UI_BIND:-127.0.0.1}:8080:8080"
 
   app:
     build: .
@@ -53,14 +49,14 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgres://trilhas:${POSTGRES_PASSWORD}@db:5432/trilhas?sslmode=disable
-    # Share the sidecar's network namespace: 127.0.0.1 is the same for both.
-    # If the sidecar is recreated, recreate the app too (docker compose up -d).
-    network_mode: service:tailscale
+    ports:
+      # Optional plain-HTTP access to the UI from the LAN; never the internet.
+      # UI_PORT changes the host side if 8080 is taken.
+      - "${UI_BIND:-127.0.0.1}:${UI_PORT:-8080}:8080"
+    # The MCP port (8081) is not published: only the sidecar reaches it.
     depends_on:
       db:
         condition: service_healthy
-      tailscale:
-        condition: service_started
 
 volumes:
   pgdata:
