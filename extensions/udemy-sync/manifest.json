@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Trilhas · Udemy",
+  "version": "1.0.0",
+  "description": "Marca no Trilhas os passos das aulas que você concluiu na Udemy.",
+  "permissions": ["storage"],
+  "host_permissions": ["https://www.udemy.com/*", "https://*.udemy.com/*"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://www.udemy.com/course/*/learn/*", "https://*.udemy.com/course/*/learn/*"],
+      "js": ["lib.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": { "default_title": "Trilhas · Udemy", "default_popup": "popup.html" },
+  "options_ui": { "page": "options.html", "open_in_tab": true }
+}

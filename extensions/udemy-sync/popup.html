@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { font: 14px/1.45 system-ui, sans-serif; width: 300px; margin: 0; padding: 12px; color: #1f2a37; }
+    h1 { font-size: 15px; margin: 0 0 8px; }
+    p { margin: 6px 0; }
+    .muted { color: #555; font-size: 12px; }
+    .err { color: #9b2c2c; }
+    button { width: 100%; padding: 8px; margin-top: 8px; font: inherit; cursor: pointer; }
+    a { color: #1d4ed8; }
+  </style>
+</head>
+<body>
+  <h1>Trilhas · Udemy</h1>
+  <p id="last">Ainda não sincronizou.</p>
+  <p class="muted" id="when"></p>
+  <p><a id="track" href="#" target="_blank" rel="noopener" hidden>Abrir a trilha</a></p>
+  <button id="now">Sincronizar agora</button>
+  <p class="muted"><a id="options" href="#">Opções</a></p>
+  <script src="popup.js"></script>
+</body>
+</html>

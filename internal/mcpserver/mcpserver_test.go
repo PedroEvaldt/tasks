@@ -55,7 +55,8 @@ func TestToolsAreListed(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]bool{"list_tracks": false, "get_track": false, "create_track": false, "add_steps": false,
-		"add_resource": false, "update_step": false, "update_track": false, "add_file": false, "delete_note": false}
+		"add_resource": false, "update_step": false, "update_track": false, "add_file": false, "delete_note": false,
+		"list_notebook": false, "get_notebook_note": false, "add_notebook_note": false, "get_study_material": false, "save_quiz": false}
 	for _, tool := range res.Tools {
 		if _, ok := want[tool.Name]; !ok {
 			t.Errorf("unexpected tool %s", tool.Name)

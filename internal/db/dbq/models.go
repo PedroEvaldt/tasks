@@ -38,6 +38,46 @@ type Module struct {
 	Title    string
 }
 
+type Note struct {
+	ID          uuid.UUID
+	TrackID     *uuid.UUID
+	StepID      *uuid.UUID
+	Kind        string
+	Author      string
+	Title       string
+	Body        string
+	Pinned      bool
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	BodySession *string
+	BodySeq     *int64
+}
+
+type Quiz struct {
+	ID        uuid.UUID
+	TrackID   uuid.UUID
+	StepID    *uuid.UUID
+	Title     string
+	CreatedAt time.Time
+}
+
+type QuizQuestion struct {
+	ID            uuid.UUID
+	QuizID        uuid.UUID
+	Position      int32
+	Kind          string
+	Prompt        string
+	Options       []string
+	CorrectOption *int32
+	Answer        string
+	Explanation   string
+	LastChoice    *int32
+	LastCorrect   *bool
+	AnsweredAt    *time.Time
+	Attempts      int32
+	CorrectCount  int32
+}
+
 type Resource struct {
 	ID              uuid.UUID
 	StepID          uuid.UUID
@@ -92,4 +132,16 @@ type Track struct {
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 	LastActivityAt time.Time
+}
+
+type UdemyItem struct {
+	TrackID   uuid.UUID
+	CourseID  int64
+	ItemType  string
+	ItemID    int64
+	StepID    *uuid.UUID
+	Title     string
+	Optional  bool
+	Completed bool
+	SyncedAt  time.Time
 }

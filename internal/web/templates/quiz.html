@@ -1,0 +1,99 @@
+{{define "content"}}
+{{$q := .Quiz}}
+{{$total := len $q.Questions}}
+<nav class="crumbs" aria-label="Caminho"><a href="/t/{{$q.TrackSlug}}">{{$q.TrackTitle}}</a>{{icon "chevron-right"}}{{if $q.StepID}}<a href="/t/{{$q.TrackSlug}}?step={{$q.StepID}}#panel">{{$q.StepTitle}}</a>{{icon "chevron-right"}}{{end}}<span>Questões</span></nav>
+<article class="quiz-page reading card">
+  <header class="note-page-head">
+    <div class="note-page-title">
+      <span class="chip note-kind kind-quiz">{{icon "question"}}Questões para praticar</span>
+      <h1>{{$q.Title}}</h1>
+      <p class="muted small">{{plural $total "questão" "questões"}} · geradas em {{date $q.CreatedAt}}</p>
+    </div>
+    <details class="menu">
+      <summary class="btn btn-sm btn-icon" aria-label="Mais opções das questões">{{icon "more"}}</summary>
+      <div class="menu-panel">
+        <form method="post" action="/questoes/{{$q.ID}}/reset">
+          <button class="menu-item">{{icon "refresh"}}Recomeçar (apaga as respostas)</button>
+        </form>
+        <div class="menu-sep"></div>
+        <details class="confirm">
+          <summary class="menu-item danger">{{icon "trash"}}Excluir questões…</summary>
+          <form method="post" action="/questoes/{{$q.ID}}/delete" class="confirm-box">
+            <p>Apaga estas questões e as respostas. Não dá para desfazer.</p>
+            <button class="btn btn-sm btn-danger">Excluir</button>
+          </form>
+        </details>
+      </div>
+    </details>
+  </header>
+
+  <div class="quiz-progress" aria-live="polite">
+    <div class="quiz-progress-text">
+      <span>{{if $q.Answered}}<strong>{{$q.Answered}} de {{$total}}</strong> respondidas{{else}}Nenhuma respondida ainda{{end}}</span>
+      {{if $q.Answered}}<span class="quiz-score{{if ge .Score 70}} is-good{{else if lt .Score 50}} is-low{{end}}"><strong>{{$q.Right}} de {{$q.Answered}}</strong> certas · {{.Score}}%</span>{{end}}
+    </div>
+    <progress class="bar" max="{{$total}}" value="{{$q.Answered}}" aria-label="Questões respondidas"></progress>
+  </div>
+
+  <ol class="quiz">
+    {{range $q.Questions}}
+    {{$qu := .}}
+    <li class="question{{if .LastCorrect}}{{if isTrue .LastCorrect}} is-right{{else}} is-wrong{{end}}{{end}}" id="q-{{.ID}}">
+      <div class="question-prompt md">{{markdown .Prompt}}</div>
+      {{if eq .Kind "choice"}}
+        {{if .AnsweredAt}}
+        <ul class="options answered">
+          {{range $i, $o := .Options}}
+          <li class="option{{if ptrIs $qu.Correct $i}} right{{else if ptrIs $qu.LastChoice $i}} wrong{{end}}">
+            <span class="letter">{{if ptrIs $qu.Correct $i}}{{icon "check"}}{{else if ptrIs $qu.LastChoice $i}}{{icon "close"}}{{else}}{{letter $i}}{{end}}</span><span class="option-text">{{$o}}</span>
+            {{if ptrIs $qu.Correct $i}}<span class="option-tag">Certa</span>{{else if ptrIs $qu.LastChoice $i}}<span class="option-tag">Sua resposta</span>{{end}}
+          </li>
+          {{end}}
+        </ul>
+        <p class="verdict">{{if isTrue .LastCorrect}}{{icon "check"}}Você acertou.{{else}}{{icon "close"}}Não foi dessa vez. A certa é a {{letter (deref .Correct)}}.{{end}}</p>
+        {{with .Explanation}}<div class="explanation"><p class="explanation-label">Por quê</p><div class="md">{{markdown .}}</div></div>{{end}}
+        {{else}}
+        <form method="post" action="/perguntas/{{.ID}}/responder" class="options">
+          {{range $i, $o := .Options}}
+          <button class="option" name="choice" value="{{$i}}"><span class="letter">{{letter $i}}</span><span class="option-text">{{$o}}</span></button>
+          {{end}}
+        </form>
+        {{end}}
+      {{else}}
+        {{if .AnsweredAt}}
+        <div class="expected"><p class="explanation-label">Resposta esperada</p><div class="md">{{markdown .Answer}}</div></div>
+        <p class="verdict">{{if isTrue .LastCorrect}}{{icon "check"}}Você marcou que acertou.{{else}}{{icon "close"}}Você marcou que errou.{{end}}</p>
+        {{with .Explanation}}<div class="explanation"><p class="explanation-label">Por quê</p><div class="md">{{markdown .}}</div></div>{{end}}
+        {{else}}
+        <p class="open-hint">{{icon "edit"}}Pense ou escreva sua resposta no papel, depois compare.</p>
+        <details class="reveal">
+          <summary class="btn btn-sm">{{icon "eye"}}Mostrar resposta</summary>
+          <div class="expected"><p class="explanation-label">Resposta esperada</p><div class="md">{{markdown .Answer}}</div></div>
+          {{with .Explanation}}<div class="explanation"><p class="explanation-label">Por quê</p><div class="md">{{markdown .}}</div></div>{{end}}
+          <form method="post" action="/perguntas/{{.ID}}/responder" class="grade">
+            <span class="small muted">Como foi?</span>
+            <button class="btn btn-sm btn-right" name="right" value="1">{{icon "check"}}Acertei</button>
+            <button class="btn btn-sm btn-wrong" name="right" value="0">{{icon "close"}}Errei</button>
+          </form>
+        </details>
+        {{end}}
+      {{end}}
+    </li>
+    {{end}}
+  </ol>
+
+  {{if and $q.Answered (eq .Left 0)}}
+  <section class="quiz-done{{if ge .Score 70}} is-good{{end}}">
+    <span class="quiz-done-mark">{{icon "check"}}</span>
+    <div class="quiz-done-text">
+      <h2>Você terminou: {{$q.Right}} de {{$total}} certas.</h2>
+      <p class="muted">{{if eq $q.Right $total}}Todas certas. Esse assunto está firme.{{else if ge .Score 70}}Bom resultado. Vale reler as que errou antes da prova.{{else}}Vale revisar o passo e tentar de novo daqui a pouco.{{end}}</p>
+    </div>
+    <div class="actions">
+      <form method="post" action="/questoes/{{$q.ID}}/reset"><button class="btn btn-sm">{{icon "refresh"}}Recomeçar</button></form>
+      {{if $q.StepID}}<a class="btn btn-sm btn-primary" href="/t/{{$q.TrackSlug}}?step={{$q.StepID}}#panel">Voltar ao passo{{icon "arrow-right"}}</a>{{end}}
+    </div>
+  </section>
+  {{end}}
+</article>
+{{end}}

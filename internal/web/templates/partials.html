@@ -268,6 +268,57 @@
       hx-post="/steps/{{$st.ID}}/notes" hx-trigger="input changed delay:1s, change" hx-target="#notes-status-{{$st.ID}}">{{$st.Notes}}</textarea>
   </section>
 
+  <section class="panel-section">
+    <div class="section-head">
+      <h3>Anotações deste passo</h3>
+      {{template "new-note" (dict "Track" $.Detail.ID.String "Step" $st.ID.String)}}
+    </div>
+    {{with .StepLinked}}
+    <ul class="linked-notes">
+      {{range .}}<li><a href="/anotacoes/{{.ID}}">{{if eq .Author "claude"}}{{icon "spark"}}{{else}}{{icon "note"}}{{end}}<span>{{noteTitle .}}</span></a><span class="muted small">{{noteKind .Kind}} · {{ago .UpdatedAt}}</span></li>{{end}}
+    </ul>
+    {{else}}
+    <p class="muted small">Rascunhos e resumos ligados a este passo aparecem aqui e na aba Anotações da trilha.</p>
+    {{end}}
+  </section>
+
+  <section class="panel-section study-box">
+    <div class="study-head">
+      <span class="study-mark">{{icon "spark"}}</span>
+      <div>
+        <h3>Estudar com o Claude</h3>
+        {{if .AIOn}}
+        <p class="muted small">Resumo e questões feitos a partir da descrição, das suas notas, das anotações e dos materiais em texto e PDF deste passo.</p>
+        {{else}}
+        <p class="muted small">Peça ao Claude pelo conector: “faça um resumo deste passo” ou “crie questões sobre este passo”. Para gerar aqui com um botão, configure ANTHROPIC_API_KEY no servidor.</p>
+        {{end}}
+      </div>
+    </div>
+    {{if .AIOn}}
+    <div class="study-actions">
+      <form method="post" action="/steps/{{$st.ID}}/resumo" data-busy="Gerando o resumo…">
+        <button class="btn btn-sm">{{icon "note"}}Gerar resumo</button>
+      </form>
+      <form method="post" action="/steps/{{$st.ID}}/questoes" class="quiz-form" data-busy="Gerando as questões…">
+        <label class="sr-only" for="count-{{$st.ID}}">Quantas questões</label>
+        <select id="count-{{$st.ID}}" name="count" class="select-sm">
+          <option value="5">5 questões</option>
+          <option value="8" selected>8 questões</option>
+          <option value="12">12 questões</option>
+          <option value="20">20 questões</option>
+        </select>
+        <button class="btn btn-sm btn-primary">{{icon "question"}}Gerar questões</button>
+      </form>
+    </div>
+    <p class="study-busy small muted" aria-live="polite" data-busy-note>Leva de alguns segundos a uns minutos. Quando terminar, o resultado abre sozinho.</p>
+    {{end}}
+    {{with .StepQuizzes}}
+    <ul class="linked-notes quiz-list">
+      {{range .}}<li><a href="/questoes/{{.ID}}">{{icon "question"}}<span>{{.Title}}</span></a><span class="quiz-meta">{{if .Answered}}<span class="score-pill{{if ge (pct .Right .Answered) 70}} is-good{{else if lt (pct .Right .Answered) 50}} is-low{{end}}">{{.Right}}/{{.Answered}} certas</span>{{else}}<span class="score-pill">não respondido</span>{{end}}<span class="muted small">{{.Questions}} questões · {{ago .CreatedAt}}</span></span></li>{{end}}
+    </ul>
+    {{end}}
+  </section>
+
   {{with $st.ClaudeNotes}}
   <section class="panel-section">
     <div class="section-head">
@@ -316,4 +367,97 @@
 {{else if eq (print .Kind) "text"}}<pre class="file-text">{{.Text}}</pre>
 {{else}}<p class="muted small">Este tipo de arquivo só pode ser baixado.</p>{{end}}
 {{if .Cut}}<p class="muted small">Mostrando só o primeiro 1 MB. <a href="/files/{{.R.ID}}" target="_blank" rel="noopener noreferrer">Abrir o arquivo inteiro</a>.</p>{{end}}
+{{end}}
+
+{{/* Cards of notebook notes. Data: dict "Notes" []track.Note, "ShowTrack"
+     bool (name the track on each card), "Back" string (page to return to
+     after pinning). */}}
+{{define "note-cards"}}
+<div class="note-grid">
+  {{range .Notes}}
+  <article class="note-card card note-{{.Kind}}{{if eq .Author "claude"}} by-claude{{end}}{{if .Pinned}} is-pinned{{end}}">
+    <header class="note-card-head">
+      <span class="chip note-kind kind-{{.Kind}}">{{if eq .Author "claude"}}{{icon "spark"}}{{else}}{{icon "note"}}{{end}}{{noteKind .Kind}}</span>
+      <form method="post" action="/anotacoes/{{.ID}}/pin">
+        <input type="hidden" name="back" value="{{$.Back}}">
+        <input type="hidden" name="pinned" value="{{if .Pinned}}false{{else}}true{{end}}">
+        <button class="btn btn-ghost btn-icon btn-sm pin{{if .Pinned}} on{{end}}" aria-pressed="{{if .Pinned}}true{{else}}false{{end}}" aria-label="{{if .Pinned}}Desafixar{{else}}Fixar no topo{{end}}" title="{{if .Pinned}}Desafixar{{else}}Fixar no topo{{end}}">{{icon "pin"}}</button>
+      </form>
+    </header>
+    <h3><a href="/anotacoes/{{.ID}}">{{noteTitle .}}</a></h3>
+    {{with excerpt .Body 220}}<p class="note-excerpt">{{.}}</p>{{else}}<p class="note-excerpt muted">Vazia</p>{{end}}
+    <footer class="note-card-foot muted small">
+      {{if and $.ShowTrack .TrackTitle}}<span>{{icon "route"}}{{.TrackTitle}}{{with .StepTitle}} · {{.}}{{end}}</span>{{else if .StepTitle}}<span>{{icon "layers"}}{{.StepTitle}}</span>{{else if $.ShowTrack}}<span>Geral</span>{{end}}
+      <time>{{ago .UpdatedAt}}</time>
+    </footer>
+  </article>
+  {{end}}
+</div>
+{{end}}
+
+{{/* The steps' own notes boxes, as cards that open the step. Data: dict
+     "Items" []track.StepNotesText, "ShowTrack" bool. */}}
+{{define "step-note-cards"}}
+<div class="note-grid">
+  {{range .Items}}
+  <article class="note-card card note-step">
+    <header class="note-card-head"><span class="chip">{{icon "layers"}}Notas do passo</span></header>
+    <h3><a href="/t/{{.TrackSlug}}?step={{.StepID}}#panel">{{.StepTitle}}</a></h3>
+    <p class="note-excerpt">{{excerpt .Notes 220}}</p>
+    {{if $.ShowTrack}}<footer class="note-card-foot muted small"><span>{{icon "route"}}{{.TrackTitle}}</span></footer>{{end}}
+  </article>
+  {{end}}
+</div>
+{{end}}
+
+{{/* Form for a new note. Data: dict "Track" (id string or ""), "Tracks"
+     []track.Overview (shows a track picker when set). */}}
+{{define "new-note"}}
+<details class="add-box new-note">
+  <summary class="btn btn-primary btn-sm">{{icon "plus"}}Nova anotação</summary>
+  <form class="form-grid" method="post" action="/anotacoes">
+    <label class="span-2">Título <span class="optional">opcional</span><input name="title" maxlength="200" placeholder="ex.: Dúvidas sobre escalonamento"></label>
+    <label>Tipo
+      <select name="kind">
+        <option value="note">Anotação</option>
+        <option value="draft">Rascunho</option>
+        <option value="summary">Resumo</option>
+      </select>
+    </label>
+    {{if .Tracks}}
+    <label>Trilha
+      <select name="track">
+        <option value="geral">Geral (sem trilha)</option>
+        {{range .Tracks}}<option value="{{.ID}}"{{if eq .ID.String $.Track}} selected{{end}}>{{.Title}}</option>{{end}}
+      </select>
+    </label>
+    {{else}}<input type="hidden" name="track" value="{{.Track}}">{{end}}
+    {{with .Step}}<input type="hidden" name="step" value="{{.}}">{{end}}
+    <div class="span-2"><button class="btn btn-primary btn-sm">{{icon "plus"}}Criar e escrever</button></div>
+  </form>
+</details>
+{{end}}
+
+{{/* Search and filter bar of a notes list. Data: dict "Action" (form url),
+     "Filter" noteFilter, "Tracks" []track.Overview (a track picker when
+     set), "Tab" (hidden tab value or ""). */}}
+{{define "note-filter"}}
+<form class="note-filter" method="get" action="{{.Action}}" role="search">
+  {{with .Tab}}<input type="hidden" name="tab" value="{{.}}">{{end}}
+  <label class="search-field">{{icon "search"}}<span class="sr-only">Buscar</span><input type="search" name="q" value="{{.Filter.Q}}" placeholder="Buscar nas anotações" maxlength="200"></label>
+  <select name="kind" aria-label="Tipo">
+    <option value="">Todos os tipos</option>
+    <option value="note"{{if eq .Filter.Kind "note"}} selected{{end}}>Anotações</option>
+    <option value="draft"{{if eq .Filter.Kind "draft"}} selected{{end}}>Rascunhos</option>
+    <option value="summary"{{if eq .Filter.Kind "summary"}} selected{{end}}>Resumos</option>
+  </select>
+  {{if .Tracks}}
+  <select name="trilha" aria-label="Trilha">
+    <option value="">Todas as trilhas</option>
+    <option value="geral"{{if eq .Filter.Track "geral"}} selected{{end}}>Geral (sem trilha)</option>
+    {{range .Tracks}}<option value="{{.ID}}"{{if eq .ID.String $.Filter.Track}} selected{{end}}>{{.Title}}</option>{{end}}
+  </select>
+  {{end}}
+  <button class="btn btn-sm">Filtrar</button>
+</form>
 {{end}}

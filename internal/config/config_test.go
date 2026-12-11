@@ -43,6 +43,23 @@ func TestLoadDefaults(t *testing.T) {
 	}
 }
 
+func TestLoadAI(t *testing.T) {
+	cfg, err := Load(env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AnthropicAPIKey != "" || cfg.AIModel != "claude-opus-5-5" {
+		t.Errorf("defaults = %q %q", cfg.AnthropicAPIKey, cfg.AIModel)
+	}
+	cfg, err = Load(env(map[string]string{"ANTHROPIC_API_KEY": " sk-test ", "AI_MODEL": "claude-haiku-5-5"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AnthropicAPIKey != "sk-test" || cfg.AIModel != "claude-haiku-5-5" {
+		t.Errorf("set = %q %q", cfg.AnthropicAPIKey, cfg.AIModel)
+	}
+}
+
 func TestLoadTrimsPublicURL(t *testing.T) {
 	cfg, err := Load(env(map[string]string{"PUBLIC_UI_URL": "http://proxmox:8080/"}))
 	if err != nil {
@@ -60,6 +77,8 @@ func TestLoadRejectsBadValues(t *testing.T) {
 		"short secret":      {"SESSION_SECRET": "abc"},
 		"short mcp token":   {"MCP_TOKEN": "abc"},
 		"same tokens":       {"MCP_TOKEN": strings.Repeat("t", 32), "API_TOKEN": strings.Repeat("t", 32)},
+		"short sync token":  {"SYNC_TOKEN": "curto"},
+		"sync token reused": {"API_TOKEN": strings.Repeat("t", 32), "SYNC_TOKEN": strings.Repeat("t", 32)},
 		"bad stale days":    {"STALE_DAYS": "0"},
 		"bad digest hour":   {"DIGEST_HOUR": "24"},
 		"bad timezone":      {"TIMEZONE": "Mars/Base"},

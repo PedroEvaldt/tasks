@@ -126,3 +126,43 @@
     if (e.target.matches && e.target.matches("[data-notes] textarea")) sizeToFit(e.target);
   });
 })();
+
+// Forms with data-busy take a while (the Claude API): show a spinner on the
+// pressed button and stop a second click from sending them again.
+(function () {
+  "use strict";
+  document.addEventListener("submit", function (e) {
+    var form = e.target;
+    if (!form.matches || !form.matches("[data-busy]")) return;
+    if (form.dataset.sent) { e.preventDefault(); return; }
+    form.dataset.sent = "1";
+    var label = form.dataset.busy;
+    setTimeout(function () {
+      document.querySelectorAll("form[data-busy] button").forEach(function (b) { b.disabled = true; });
+      var btn = form.querySelector("button");
+      if (btn) {
+        btn.dataset.label = btn.innerHTML;
+        btn.classList.add("is-busy");
+        btn.textContent = label;
+        var spin = document.createElement("span");
+        spin.className = "spinner";
+        spin.setAttribute("aria-hidden", "true");
+        btn.prepend(spin);
+      }
+      var note = form.closest("section") && form.closest("section").querySelector("[data-busy-note]");
+      if (note) note.classList.add("is-on");
+    }, 0);
+  });
+  // Coming back with the back button restores a page from the cache with
+  // the buttons still disabled.
+  window.addEventListener("pageshow", function (e) {
+    if (!e.persisted) return;
+    document.querySelectorAll("form[data-busy]").forEach(function (f) { delete f.dataset.sent; });
+    document.querySelectorAll("form[data-busy] button").forEach(function (b) {
+      b.disabled = false;
+      b.classList.remove("is-busy");
+      if (b.dataset.label) { b.innerHTML = b.dataset.label; delete b.dataset.label; }
+    });
+    document.querySelectorAll("[data-busy-note]").forEach(function (n) { n.classList.remove("is-on"); });
+  });
+})();

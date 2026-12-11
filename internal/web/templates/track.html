@@ -56,6 +56,34 @@
   </div>
 </section>
 
+<nav class="track-tabs" aria-label="Seções da trilha">
+  <a href="/t/{{$d.Slug}}"{{if ne .Tab "anotacoes"}} aria-current="page"{{end}}>{{icon "route"}}Roteiro</a>
+  <a href="/t/{{$d.Slug}}?tab=anotacoes"{{if eq .Tab "anotacoes"}} aria-current="page"{{end}}>{{icon "note"}}Anotações{{with .NoteCount}} <span class="count">{{.}}</span>{{end}}</a>
+</nav>
+
+{{if eq .Tab "anotacoes"}}
+<section class="track-notes">
+  <div class="track-notes-head">
+    {{template "note-filter" (dict "Action" (print "/t/" $d.Slug) "Filter" .Filter "Tab" "anotacoes")}}
+    {{template "new-note" (dict "Track" $d.ID.String)}}
+  </div>
+  {{if .Notes}}
+  {{template "note-cards" (dict "Notes" .Notes "ShowTrack" false "Back" (print "/t/" $d.Slug "?tab=anotacoes"))}}
+  {{else if not .StepNotes}}
+  <section class="empty-state card">
+    <span class="empty-mark">{{icon "note"}}</span>
+    {{if or .Filter.Q .Filter.Kind}}<h2>Nada encontrado.</h2><p><a href="/t/{{$d.Slug}}?tab=anotacoes">Ver todas as anotações da trilha</a></p>
+    {{else}}<h2>Nenhuma anotação nesta trilha.</h2><p>Crie um rascunho aqui, ou anote dentro de um passo.</p>{{end}}
+  </section>
+  {{end}}
+  {{with .StepNotes}}
+  <section class="notes-section">
+    <div class="section-head"><h2>Notas dos passos</h2><span class="muted small">{{plural (len .) "passo" "passos"}}</span></div>
+    {{template "step-note-cards" (dict "Items" . "ShowTrack" false)}}
+  </section>
+  {{end}}
+</section>
+{{else}}
 <div class="track-layout">
   <nav class="roadmap card" aria-label="Roteiro da trilha">
     <div class="roadmap-head">
@@ -140,4 +168,5 @@
     {{end}}
   </section>
 </div>
+{{end}}
 {{end}}

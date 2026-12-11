@@ -33,17 +33,27 @@ type client struct {
 
 func newClient(t *testing.T) (*client, *track.Service) {
 	t.Helper()
+	return newClientWith(t, nil)
+}
+
+// newClientWith lets a test change the options, e.g. to plug in a fake AI.
+func newClientWith(t *testing.T, change func(*web.Options)) (*client, *track.Service) {
+	t.Helper()
 	pool := testutil.NewPool(t)
 	svc := track.NewService(pool, track.Options{})
 	store, err := files.NewStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, err := web.New(web.Options{
+	opts := web.Options{
 		Service: svc, Password: "senha-boa", SessionSecret: []byte(strings.Repeat("k", 32)),
 		APIToken: apiToken, PublicURL: "http://trilhas.test",
 		Files: store, MaxUploadBytes: testMaxUpload,
-	})
+	}
+	if change != nil {
+		change(&opts)
+	}
+	srv, err := web.New(opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -486,5 +496,82 @@ func TestFileMaterials(t *testing.T) {
 	inUse, _ := svc.FileKeysInUse(t.Context())
 	if len(inUse) != 1 {
 		t.Errorf("files in use = %v", inUse)
+	}
+}
+
+func TestNotebookPages(t *testing.T) {
+	c, svc := newClient(t)
+	ctx := t.Context()
+	created, err := svc.CreateTrack(ctx, track.Input{Title: "Teoria da Computação", Modules: []track.ModuleInput{
+		{Title: "Autômatos", Steps: []track.StepInput{{Title: "AFD"}}},
+	}}, track.SourceManual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := svc.GetDetail(ctx, created.Track.Slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := d.Modules[0].Steps[0]
+
+	// A note created from a step opens its own page.
+	res := c.post("/anotacoes", url.Values{"title": {"Dúvidas de AFD"}, "kind": {"draft"}, "track": {created.Track.ID.String()}, "step": {step.ID.String()}})
+	loc := res.Header.Get("Location")
+	if res.StatusCode != http.StatusSeeOther || !strings.HasPrefix(loc, "/anotacoes/") {
+		t.Fatalf("create = %d %q", res.StatusCode, loc)
+	}
+	if code, body := c.get(loc); code != http.StatusOK || !strings.Contains(body, "Dúvidas de AFD") || !strings.Contains(body, "Rascunho") {
+		t.Fatalf("note page = %d", code)
+	}
+	// Autosave, then the JSON view the editor reads.
+	if res := c.post(loc+"/body", url.Values{"body": {"**estado** inicial"}, "session": {"s1"}, "seq": {"1"}}); res.StatusCode != http.StatusOK {
+		t.Fatalf("autosave = %d", res.StatusCode)
+	}
+	code, body := c.get(loc + "/body")
+	var view struct{ Notes, HTML string }
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &view) != nil || view.Notes != "**estado** inicial" || !strings.Contains(view.HTML, "<strong>estado</strong>") {
+		t.Fatalf("body view = %d %s", code, body)
+	}
+	// A general note.
+	c.post("/anotacoes", url.Values{"title": {"Lista de provas"}, "track": {"geral"}})
+
+	_, body = c.get("/anotacoes")
+	if !strings.Contains(body, "Dúvidas de AFD") || !strings.Contains(body, "Lista de provas") {
+		t.Error("general page misses a note")
+	}
+	_, body = c.get("/anotacoes?trilha=geral")
+	if strings.Contains(body, "Dúvidas de AFD") || !strings.Contains(body, "Lista de provas") {
+		t.Error("general filter")
+	}
+	_, body = c.get("/anotacoes?q=estado")
+	if !strings.Contains(body, "Dúvidas de AFD") || strings.Contains(body, "Lista de provas") {
+		t.Error("search")
+	}
+	// The track's tab and the step panel show the step's note.
+	_, body = c.get("/t/" + created.Track.Slug + "?tab=anotacoes")
+	if !strings.Contains(body, "Dúvidas de AFD") || strings.Contains(body, "Lista de provas") {
+		t.Error("track tab")
+	}
+	_, body = c.get("/t/" + created.Track.Slug + "?step=" + step.ID.String())
+	if !strings.Contains(body, "Anotações deste passo") || !strings.Contains(body, "Dúvidas de AFD") {
+		t.Error("step panel")
+	}
+
+	// Moving it out of the track, then deleting it.
+	if res := c.post(loc+"/edit", url.Values{"title": {"AFD"}, "kind": {"note"}, "track": {""}}); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("edit = %d", res.StatusCode)
+	}
+	_, body = c.get("/anotacoes?trilha=geral")
+	if !strings.Contains(body, "AFD") {
+		t.Error("moved note not general")
+	}
+	if res := c.post(loc+"/pin", url.Values{"pinned": {"true"}, "back": {"https://evil.example/"}}); res.Header.Get("Location") != loc {
+		t.Errorf("pin back = %q", res.Header.Get("Location"))
+	}
+	if res := c.post(loc+"/delete", nil); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("delete = %d", res.StatusCode)
+	}
+	if code, _ := c.get(loc); code != http.StatusNotFound {
+		t.Errorf("deleted note page = %d", code)
 	}
 }

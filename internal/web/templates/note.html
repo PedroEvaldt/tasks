@@ -1,0 +1,67 @@
+{{define "content"}}
+{{$n := .Note}}
+<nav class="crumbs" aria-label="Caminho"><a href="/anotacoes">Anotações</a>{{icon "chevron-right"}}{{if $n.TrackID}}<a href="{{.Back}}">{{.BackLabel}}</a>{{icon "chevron-right"}}{{end}}<span>{{noteTitle $n}}</span></nav>
+<article class="note-page reading card">
+  <header class="note-page-head">
+    <div class="note-page-title">
+      <span class="chip note-kind kind-{{$n.Kind}}">{{if eq $n.Author "claude"}}{{icon "spark"}}Claude · {{else}}{{icon "note"}}{{end}}{{noteKind $n.Kind}}</span>
+      <h1>{{noteTitle $n}}</h1>
+      <p class="muted small">
+        {{if $n.TrackTitle}}{{icon "route"}}<a href="/t/{{$n.TrackSlug}}?tab=anotacoes">{{$n.TrackTitle}}</a>{{with $n.StepTitle}} · <a href="{{$.Back}}">{{.}}</a>{{end}} · {{end}}criada em {{date $n.CreatedAt}} · alterada {{ago $n.UpdatedAt}}
+      </p>
+    </div>
+    <div class="hero-actions">
+      <form method="post" action="/anotacoes/{{$n.ID}}/pin">
+        <input type="hidden" name="pinned" value="{{if $n.Pinned}}false{{else}}true{{end}}">
+        <button class="btn btn-sm pin{{if $n.Pinned}} on{{end}}" aria-pressed="{{if $n.Pinned}}true{{else}}false{{end}}">{{icon "pin"}}{{if $n.Pinned}}Fixada{{else}}Fixar{{end}}</button>
+      </form>
+      <details class="menu">
+        <summary class="btn btn-sm btn-icon" aria-label="Mais opções da anotação">{{icon "more"}}</summary>
+        <div class="menu-panel menu-wide">
+          <form class="menu-form" method="post" action="/anotacoes/{{$n.ID}}/edit">
+            <p class="menu-title">Editar anotação</p>
+            <label>Título <input name="title" value="{{$n.Title}}" maxlength="200"></label>
+            <label>Tipo
+              <select name="kind">
+                <option value="note"{{if eq $n.Kind "note"}} selected{{end}}>Anotação</option>
+                <option value="draft"{{if eq $n.Kind "draft"}} selected{{end}}>Rascunho</option>
+                <option value="summary"{{if eq $n.Kind "summary"}} selected{{end}}>Resumo</option>
+              </select>
+            </label>
+            <label>Trilha
+              <select name="track">
+                <option value="">Geral (sem trilha)</option>
+                {{range .Tracks}}<option value="{{.ID}}"{{if and $n.TrackID (eq .ID.String $n.TrackID.String)}} selected{{end}}>{{.Title}}</option>{{end}}
+              </select>
+            </label>
+            <button class="btn btn-primary btn-sm">Salvar</button>
+          </form>
+          <div class="menu-sep"></div>
+          <details class="confirm">
+            <summary class="menu-item danger">{{icon "trash"}}Excluir anotação…</summary>
+            <form method="post" action="/anotacoes/{{$n.ID}}/delete" class="confirm-box">
+              <p>Apaga esta anotação. Não dá para desfazer.</p>
+              <button class="btn btn-sm btn-danger">Excluir</button>
+            </form>
+          </details>
+        </div>
+      </details>
+    </div>
+  </header>
+
+  <section class="notes-box note-body{{if $n.Body}} is-reading{{end}}" data-notes data-notes-url="/anotacoes/{{$n.ID}}/body">
+    <div class="section-head">
+      <h2 class="sr-only"><label for="note-body-{{$n.ID}}">Texto</label></h2>
+      <span></span>
+      <div class="notes-tools">
+        <span id="note-status-{{$n.ID}}" class="save-status" aria-live="polite"></span>
+        <button type="button" class="btn btn-sm btn-ghost notes-edit" data-notes-edit>{{icon "edit"}}Editar</button>
+        <button type="button" class="btn btn-sm notes-done" data-notes-done>{{icon "check"}}Pronto</button>
+      </div>
+    </div>
+    <div class="md notes-view" data-notes-view>{{markdown $n.Body}}</div>
+    <textarea id="note-body-{{$n.ID}}" class="notes" name="body" rows="14" maxlength="50000" placeholder="Escreva aqui. Aceita Markdown: # títulos, listas, **negrito**, `código`." data-autosave hx-sync="this:queue last"
+      hx-post="/anotacoes/{{$n.ID}}/body" hx-trigger="input changed delay:1s, change" hx-target="#note-status-{{$n.ID}}"{{if not $n.Body}} autofocus{{end}}>{{$n.Body}}</textarea>
+  </section>
+</article>
+{{end}}

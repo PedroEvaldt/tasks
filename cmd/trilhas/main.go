@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 	_ "time/tzdata" // the runtime image may not ship a timezone database
 
+	"github.com/PedroEvaldt/tasks/internal/ai"
 	"github.com/PedroEvaldt/tasks/internal/config"
 	"github.com/PedroEvaldt/tasks/internal/db"
 	"github.com/PedroEvaldt/tasks/internal/db/migrations"
@@ -81,23 +82,36 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	}
 	go sweepFiles(ctx, svc, store, logger)
 
+	var gen ai.Generator
+	if cfg.AnthropicAPIKey != "" {
+		gen = ai.New(cfg.AnthropicAPIKey, cfg.AIModel)
+		logger.Info("Claude summaries and questions on", slog.String("model", cfg.AIModel))
+	}
+
 	ui, err := web.New(web.Options{
 		Service:        svc,
 		Password:       cfg.UIPassword,
 		SessionSecret:  cfg.SessionSecret,
 		CookieSecure:   cfg.CookieSecure,
 		APIToken:       cfg.APIToken,
+		SyncToken:      cfg.SyncToken,
 		PublicURL:      cfg.PublicUIURL,
 		Files:          store,
 		MaxUploadBytes: cfg.MaxUploadBytes,
 		Location:       cfg.Location,
 		Logger:         logger,
+		AI:             gen,
 	})
 	if err != nil {
 		return err
 	}
 
-	servers := []*http.Server{newServer(cfg.HTTPAddr, ui.Handler())}
+	uiSrv := newServer(cfg.HTTPAddr, ui.Handler())
+	if gen != nil {
+		// A summary or a set of questions may take minutes to write.
+		uiSrv.WriteTimeout = web.AITimeout + time.Minute
+	}
+	servers := []*http.Server{uiSrv}
 	if cfg.MCPToken != "" {
 		mcpSrv := newServer(cfg.MCPAddr, mcpserver.Handler(mcpserver.Options{
 			Service:        svc,

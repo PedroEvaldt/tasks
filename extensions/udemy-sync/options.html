@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Trilhas · Udemy: opções</title>
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 2rem auto; padding: 0 1rem; color: #1f2a37; }
+    label { display: block; margin-top: 1rem; font-weight: 600; }
+    input[type=url], input[type=password] { width: 100%; padding: .5rem; font: inherit; box-sizing: border-box; }
+    .check { font-weight: normal; }
+    .hint { color: #555; font-size: 13px; margin: .25rem 0 0; }
+    button { margin-top: 1.25rem; margin-right: .5rem; padding: .5rem 1rem; font: inherit; cursor: pointer; }
+    #status { margin-top: 1rem; min-height: 1.5em; }
+    .ok { color: #1f6f43; } .err { color: #9b2c2c; }
+  </style>
+</head>
+<body>
+  <h1>Trilhas · Udemy</h1>
+  <label for="baseUrl">Endereço do Trilhas</label>
+  <input id="baseUrl" type="url" placeholder="https://trilhas.SEU-TAILNET.ts.net:8443" autocomplete="off">
+  <p class="hint">O mesmo endereço que você abre no navegador.</p>
+
+  <label for="token">Token de sincronização</label>
+  <input id="token" type="password" autocomplete="off">
+  <p class="hint">O valor de SYNC_TOKEN no .env do servidor. Fica guardado só neste navegador.</p>
+
+  <label class="check"><input id="pushToUdemy" type="checkbox">
+    Quando eu concluir um passo no Trilhas, marcar as aulas dele como concluídas na Udemy</label>
+  <p class="hint">Desligado: só a Udemy marca o Trilhas.</p>
+
+  <button id="save">Salvar</button><button id="test">Testar conexão</button>
+  <div id="status" role="status"></div>
+  <script src="lib.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

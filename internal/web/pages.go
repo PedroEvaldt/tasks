@@ -16,7 +16,8 @@ type base struct {
 	Title    string
 	Flash    string
 	LoggedIn bool
-	// Nav marks the current section in the top bar: "dash", "import" or "new".
+	// Nav marks the current section in the top bar: "dash", "notes",
+	// "import" or "new".
 	Nav string
 }
 
@@ -53,6 +54,21 @@ type trackData struct {
 	StepNumber int
 	// MaxUploadMB is shown next to the file picker.
 	MaxUploadMB int64
+	// Tab is "anotacoes" on the notes tab, else "" (the roadmap).
+	Tab string
+	// NoteCount is how many notebook notes the track has (shown on the tab).
+	NoteCount int
+	// On the notes tab: the track's notes, the steps' own notes and the
+	// search.
+	Notes     []track.Note
+	StepNotes []track.StepNotesText
+	Filter    noteFilter
+	// StepLinked are the notebook notes tied to the selected step.
+	StepLinked []track.Note
+	// StepQuizzes are the practice question sets of the selected step.
+	StepQuizzes []track.QuizSummary
+	// AIOn shows the buttons that ask Claude for a summary or questions.
+	AIOn bool
 }
 
 func urlQueryEscape(s string) string { return url.QueryEscape(s) }
@@ -146,7 +162,22 @@ func (s *Server) trackPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err, "/")
 		return
 	}
-	data := trackData{base: s.page(w, r, d.Title, ""), Detail: d, MaxUploadMB: s.maxFile >> 20}
+	data := trackData{base: s.page(w, r, d.Title, ""), Detail: d, MaxUploadMB: s.maxFile >> 20, AIOn: s.ai != nil}
+	if data.NoteCount, err = s.svc.CountTrackNotes(r.Context(), d.ID); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if r.URL.Query().Get("tab") == "anotacoes" {
+		data.Tab = "anotacoes"
+		data.Filter = readNoteFilter(r)
+		data.Filter.Track = d.ID.String()
+		if data.Notes, data.StepNotes, err = s.listNotes(r, data.Filter, &d.ID); err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		s.render(w, r, http.StatusOK, "track.html", data)
+		return
+	}
 
 	// Open the requested step, else the current one, else the first.
 	var selected uuid.UUID
@@ -172,6 +203,18 @@ func (s *Server) trackPage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err == nil {
+			linked, err := s.svc.ListNotes(r.Context(), track.NoteFilter{StepID: &selected, Limit: 50})
+			if err != nil {
+				s.serverError(w, r, err)
+				return
+			}
+			data.StepLinked = linked
+			quizzes, err := s.svc.ListQuizzes(r.Context(), sd.TrackID, &selected)
+			if err != nil {
+				s.serverError(w, r, err)
+				return
+			}
+			data.StepQuizzes = quizzes
 			data.Selected = &sd
 			data.StepNumber = i + 1
 			if i > 0 {
