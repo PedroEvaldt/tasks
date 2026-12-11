@@ -137,6 +137,15 @@ docker compose exec app trilhas digest         # preview
 docker compose exec app trilhas digest --now   # send now
 ```
 
+### Summaries and questions in the app (optional)
+
+Create an API key in the Anthropic Console (or reuse one), put it in
+`ANTHROPIC_API_KEY` in `.env` and pick the model in `AI_MODEL`, then run
+`docker compose up -d`. The app container needs outbound HTTPS to
+`api.anthropic.com`. The log line `Claude summaries and questions on` confirms
+it at startup; the buttons show up on each step. Setting a spending limit on
+the key's workspace in the Console caps what the buttons can cost.
+
 ## 7. Backups
 
 Two things hold your data: the `pgdata` volume (tracks, progress, notes) and

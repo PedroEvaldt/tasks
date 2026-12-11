@@ -28,7 +28,7 @@ var staticFS embed.FS
 
 // pages lists the templates rendered as full pages; each is parsed together
 // with the layout and the shared partials.
-var pages = []string{"login.html", "dashboard.html", "track.html", "new_track.html", "not_found.html", "import.html"}
+var pages = []string{"login.html", "dashboard.html", "track.html", "new_track.html", "not_found.html", "import.html", "notebook.html", "note.html", "quiz.html"}
 
 func parseTemplates(funcs template.FuncMap) (map[string]*template.Template, error) {
 	out := map[string]*template.Template{}
@@ -98,6 +98,9 @@ func templateFuncs(version string, now func() time.Time, loc *time.Location) tem
 		"activity": activityLabel,
 		"clock":    clock,
 		"ago":      func(t time.Time) string { return ago(t, now()) },
+		"isTrue":   func(p *bool) bool { return p != nil && *p },
+		"ptrIs":    func(p *int, i int) bool { return p != nil && *p == i },
+		"letter":   func(i int) string { return string(rune('A' + i%26)) },
 		"deref": func(p *int) int {
 			if p == nil {
 				return 0
@@ -129,10 +132,20 @@ func templateFuncs(version string, now func() time.Time, loc *time.Location) tem
 			}
 			return m, nil
 		},
-		"kindIcon": kindIcon,
-		"add":      func(a, b int) int { return a + b },
-		"plural":   plural,
-		"host":     host,
+		"kindIcon":  kindIcon,
+		"noteKind":  kindLabel,
+		"noteTitle": noteTitle,
+		"excerpt":   excerpt,
+		"add":       func(a, b int) int { return a + b },
+		// pct is a out of b as a whole percentage, 0 when b is 0.
+		"pct": func(a, b int) int {
+			if b <= 0 {
+				return 0
+			}
+			return a * 100 / b
+		},
+		"plural": plural,
+		"host":   host,
 		"kindNoun": func(s string) string {
 			return map[string]string{
 				track.KindYouTube: "vídeo", track.KindCourse: "curso",
@@ -190,6 +203,9 @@ func activityLabel(kind string) string {
 		"resource_updated":   "progresso anotado",
 		"step_status":        "passo atualizado",
 		"track_status":       "status da trilha alterado",
+		"notebook_note":      "anotação criada",
+		"summary_added":      "resumo criado",
+		"quiz_added":         "questões criadas",
 	}
 	if l, ok := labels[kind]; ok {
 		return l

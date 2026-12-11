@@ -20,6 +20,7 @@
     <a class="brand" href="/"><span class="brand-mark">{{icon "route"}}</span><span>trilhas</span></a>
     <nav class="topnav" aria-label="Seções">
       <a href="/"{{if eq .Nav "dash"}} aria-current="page"{{end}}>{{icon "grid"}}<span>Painel</span></a>
+      <a href="/anotacoes"{{if eq .Nav "notes"}} aria-current="page"{{end}}>{{icon "note"}}<span>Anotações</span></a>
       <a href="/import"{{if eq .Nav "import"}} aria-current="page"{{end}}>{{icon "upload"}}<span>Importar</span></a>
     </nav>
     <div class="topbar-actions">

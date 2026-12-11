@@ -345,3 +345,61 @@ func TestDeleteNote(t *testing.T) {
 		t.Error("bad id must fail")
 	}
 }
+
+func TestStudyTools(t *testing.T) {
+	s := newSession(t)
+	step := firstStep(t, s)
+	call(t, s, "update_step", map[string]any{"step_id": step, "description": "Leia sobre **inodes**."}, nil)
+	call(t, s, "add_resource", map[string]any{"step_id": step, "title": "Cola de inodes", "content": "Um inode guarda os metadados."}, nil)
+
+	var mat studyMaterialOut
+	res := call(t, s, "get_study_material", map[string]any{"step_id": step}, &mat)
+	if res.IsError || !strings.Contains(mat.Material, "inodes") || !strings.Contains(mat.Material, "Um inode guarda os metadados.") || !strings.Contains(mat.URL, step) {
+		t.Fatalf("get_study_material = %+v %s", mat, errorText(res))
+	}
+
+	var note notebookNoteOut
+	res = call(t, s, "add_notebook_note", map[string]any{"step_id": step, "title": "Resumo de inodes", "content": "## Inodes\n\nMetadados do arquivo."}, &note)
+	if res.IsError || note.Kind != "summary" || note.Author != "claude" || !strings.HasPrefix(note.URL, "http://trilhas.test/anotacoes/") {
+		t.Fatalf("add_notebook_note = %+v %s", note, errorText(res))
+	}
+	call(t, s, "add_notebook_note", map[string]any{"title": "Ideias gerais", "content": "Revisar tudo", "kind": "note"}, nil)
+
+	var list listNotebookOut
+	call(t, s, "list_notebook", map[string]any{"track": "arquivos"}, &list)
+	if len(list.Notes) != 1 || list.Notes[0].ID != note.ID || list.Notes[0].Excerpt == "" || list.Notes[0].Body != "" {
+		t.Errorf("list by track = %+v", list.Notes)
+	}
+	call(t, s, "list_notebook", map[string]any{"search": "revisar"}, &list)
+	if len(list.Notes) != 1 || list.Notes[0].Title != "Ideias gerais" {
+		t.Errorf("search = %+v", list.Notes)
+	}
+	var full notebookNoteOut
+	call(t, s, "get_notebook_note", map[string]any{"note_id": note.ID}, &full)
+	if full.Body != "## Inodes\n\nMetadados do arquivo." || full.StepID != step {
+		t.Errorf("get_notebook_note = %+v", full)
+	}
+	// The summary is not fed back as material.
+	call(t, s, "get_study_material", map[string]any{"step_id": step}, &mat)
+	if strings.Contains(mat.Material, "Metadados do arquivo.") {
+		t.Error("the summary shows up in the material")
+	}
+
+	var quiz saveQuizOut
+	res = call(t, s, "save_quiz", map[string]any{"step_id": step, "questions": []any{
+		map[string]any{"kind": "choice", "prompt": "O que um inode guarda?", "options": []any{"O nome", "Os metadados"}, "correct": 1, "explanation": "O nome fica no diretório."},
+		map[string]any{"kind": "open", "prompt": "O que é um hard link?", "answer": "Outro nome para o mesmo inode."},
+	}}, &quiz)
+	if res.IsError || quiz.Questions != 2 || !strings.HasPrefix(quiz.URL, "http://trilhas.test/questoes/") || quiz.Title != "Questões: S" {
+		t.Fatalf("save_quiz = %+v %s", quiz, errorText(res))
+	}
+	res = call(t, s, "save_quiz", map[string]any{"step_id": step, "questions": []any{
+		map[string]any{"kind": "choice", "prompt": "?", "options": []any{"a", "b"}, "correct": 5},
+	}}, nil)
+	if !res.IsError || !strings.Contains(errorText(res), "dados inválidos") {
+		t.Errorf("bad quiz: %s", errorText(res))
+	}
+	if res := call(t, s, "get_notebook_note", map[string]any{"note_id": "00000000-0000-0000-0000-000000000000"}, nil); !res.IsError || !strings.Contains(errorText(res), "anotação não encontrada") {
+		t.Errorf("missing note: %s", errorText(res))
+	}
+}

@@ -1,0 +1,36 @@
+{{define "content"}}
+<header class="page-head">
+  <div>
+    <h1>Anotações</h1>
+    <p class="lead">Rascunhos, anotações e resumos de todas as trilhas, e os que não são de nenhuma.</p>
+  </div>
+  {{template "new-note" (dict "Track" .Filter.Track "Tracks" .Tracks)}}
+</header>
+
+{{template "note-filter" (dict "Action" "/anotacoes" "Filter" .Filter "Tracks" .Tracks "Tab" "")}}
+
+{{if .Notes}}
+{{template "note-cards" (dict "Notes" .Notes "ShowTrack" true "Back" "/anotacoes")}}
+{{else if not .StepNotes}}
+<section class="empty-state card">
+  <span class="empty-mark">{{icon "note"}}</span>
+  {{if .Filtered}}
+  <h2>Nada encontrado.</h2>
+  <p>Tente outra busca ou <a href="/anotacoes">veja todas as anotações</a>.</p>
+  {{else}}
+  <h2>Nenhuma anotação ainda.</h2>
+  <p>Use “Nova anotação” para escrever um rascunho, ou abra um passo de uma trilha e anote por lá.</p>
+  {{end}}
+</section>
+{{end}}
+
+{{with .StepNotes}}
+<section class="notes-section">
+  <div class="section-head">
+    <h2>Notas dos passos</h2>
+    <span class="muted small">{{plural (len .) "passo" "passos"}}</span>
+  </div>
+  {{template "step-note-cards" (dict "Items" . "ShowTrack" true)}}
+</section>
+{{end}}
+{{end}}

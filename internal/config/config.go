@@ -41,6 +41,11 @@ type Config struct {
 	// FilesDir holds uploaded files; MaxUploadBytes caps each one.
 	FilesDir       string
 	MaxUploadBytes int64
+
+	// AnthropicAPIKey turns on the summary and question buttons when set.
+	AnthropicAPIKey string
+	// AIModel is the Claude model those buttons use.
+	AIModel string
 }
 
 const minSecretLen = 32
@@ -67,6 +72,8 @@ func Load(getenv func(string) string) (Config, error) {
 		APIToken:          getenv("API_TOKEN"),
 		DiscordWebhookURL: get("DISCORD_WEBHOOK_URL", ""),
 		FilesDir:          get("FILES_DIR", "data/files"),
+		AnthropicAPIKey:   strings.TrimSpace(getenv("ANTHROPIC_API_KEY")),
+		AIModel:           get("AI_MODEL", "claude-opus-5-5"),
 	}
 
 	if cfg.DatabaseURL == "" {

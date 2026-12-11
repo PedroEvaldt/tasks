@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/PedroEvaldt/tasks/internal/ai"
 	"github.com/PedroEvaldt/tasks/internal/files"
 	"github.com/PedroEvaldt/tasks/internal/track"
 )
@@ -38,6 +39,8 @@ type Options struct {
 	Location *time.Location
 	// Now defaults to time.Now.
 	Now func() time.Time
+	// AI writes summaries and practice questions; nil hides those buttons.
+	AI ai.Generator
 }
 
 // Server holds the handlers' dependencies.
@@ -54,6 +57,8 @@ type Server struct {
 	public   string
 	files    *files.Store
 	maxFile  int64
+	ai       ai.Generator
+	aiSlots  chan struct{}
 }
 
 // New parses the templates and builds the server.
@@ -94,6 +99,8 @@ func New(opts Options) (*Server, error) {
 		public:   strings.TrimRight(opts.PublicURL, "/"),
 		files:    opts.Files,
 		maxFile:  opts.MaxUploadBytes,
+		ai:       opts.AI,
+		aiSlots:  make(chan struct{}, 2),
 	}, nil
 }
 
@@ -145,6 +152,20 @@ func (s *Server) Handler() http.Handler {
 	private.HandleFunc("POST /steps/{id}/files", s.uploadFiles)
 	private.HandleFunc("GET /files/{id}", s.serveFile)
 	private.HandleFunc("GET /resources/{id}/preview", s.previewResource)
+	private.HandleFunc("GET /anotacoes", s.notebookPage)
+	private.HandleFunc("POST /anotacoes", s.createNote)
+	private.HandleFunc("GET /anotacoes/{id}", s.notePage)
+	private.HandleFunc("GET /anotacoes/{id}/body", s.noteBodyView)
+	private.HandleFunc("POST /anotacoes/{id}/body", s.noteBody)
+	private.HandleFunc("POST /anotacoes/{id}/edit", s.editNote)
+	private.HandleFunc("POST /anotacoes/{id}/pin", s.pinNote)
+	private.HandleFunc("POST /anotacoes/{id}/delete", s.deleteNote)
+	private.HandleFunc("POST /steps/{id}/resumo", s.generateSummary)
+	private.HandleFunc("POST /steps/{id}/questoes", s.generateQuiz)
+	private.HandleFunc("GET /questoes/{id}", s.quizPage)
+	private.HandleFunc("POST /questoes/{id}/reset", s.resetQuiz)
+	private.HandleFunc("POST /questoes/{id}/delete", s.deleteQuiz)
+	private.HandleFunc("POST /perguntas/{id}/responder", s.answerQuestion)
 	open.Handle("/", s.requireLogin(private))
 
 	cop := http.NewCrossOriginProtection()
