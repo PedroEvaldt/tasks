@@ -29,6 +29,8 @@ type Options struct {
 	Logger        *slog.Logger
 	// APIToken enables POST /api/import (used by the CLI) when set.
 	APIToken string
+	// SyncToken enables the browser extension's /api/udemy endpoints when set.
+	SyncToken string
 	// PublicURL is the UI's base URL, returned in API answers.
 	PublicURL string
 	// Files stores uploaded materials; nil turns uploads off.
@@ -54,6 +56,8 @@ type Server struct {
 	now      func() time.Time
 	apiToken [32]byte
 	apiOn    bool
+	syncTok  [32]byte
+	syncOn   bool
 	public   string
 	files    *files.Store
 	maxFile  int64
@@ -96,6 +100,8 @@ func New(opts Options) (*Server, error) {
 		now:      opts.Now,
 		apiToken: sha256.Sum256([]byte(opts.APIToken)),
 		apiOn:    opts.APIToken != "",
+		syncTok:  sha256.Sum256([]byte(opts.SyncToken)),
+		syncOn:   opts.SyncToken != "",
 		public:   strings.TrimRight(opts.PublicURL, "/"),
 		files:    opts.Files,
 		maxFile:  opts.MaxUploadBytes,
@@ -118,6 +124,10 @@ func (s *Server) Handler() http.Handler {
 	open.HandleFunc("POST /login", s.login)
 	if s.apiOn {
 		open.HandleFunc("POST /api/import", s.apiImport)
+	}
+	if s.syncOn {
+		open.HandleFunc("GET /api/udemy/ping", s.apiSyncPing)
+		open.HandleFunc("POST /api/udemy/sync", s.apiUdemySync)
 	}
 
 	private := http.NewServeMux()
@@ -169,6 +179,9 @@ func (s *Server) Handler() http.Handler {
 	open.Handle("/", s.requireLogin(private))
 
 	cop := http.NewCrossOriginProtection()
+	// The extension posts from its own origin with a Bearer token and no
+	// cookie, so a forged cross-site request has nothing to ride on.
+	cop.AddInsecureBypassPattern("POST /api/udemy/sync")
 	return securityHeaders(cop.Handler(s.limitBody(open)))
 }
 

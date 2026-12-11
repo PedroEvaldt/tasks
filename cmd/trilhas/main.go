@@ -94,6 +94,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 		SessionSecret:  cfg.SessionSecret,
 		CookieSecure:   cfg.CookieSecure,
 		APIToken:       cfg.APIToken,
+		SyncToken:      cfg.SyncToken,
 		PublicURL:      cfg.PublicUIURL,
 		Files:          store,
 		MaxUploadBytes: cfg.MaxUploadBytes,

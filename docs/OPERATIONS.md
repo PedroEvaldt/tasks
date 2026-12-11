@@ -146,6 +146,15 @@ Create an API key in the Anthropic Console (or reuse one), put it in
 it at startup; the buttons show up on each step. Setting a spending limit on
 the key's workspace in the Console caps what the buttons can cost.
 
+### Udemy sync (optional)
+
+Generate a token (`openssl rand -hex 32`, different from the others), put it
+in `SYNC_TOKEN` in `.env` and run `docker compose up -d`. Then install the
+extension as described in
+[`extensions/udemy-sync/README.md`](../extensions/udemy-sync/README.md). To
+rotate the token, change it in `.env`, restart, and paste the new one in the
+extension's options.
+
 ## 7. Backups
 
 Two things hold your data: the `pgdata` volume (tracks, progress, notes) and

@@ -133,3 +133,15 @@ type Track struct {
 	UpdatedAt      time.Time
 	LastActivityAt time.Time
 }
+
+type UdemyItem struct {
+	TrackID   uuid.UUID
+	CourseID  int64
+	ItemType  string
+	ItemID    int64
+	StepID    *uuid.UUID
+	Title     string
+	Optional  bool
+	Completed bool
+	SyncedAt  time.Time
+}

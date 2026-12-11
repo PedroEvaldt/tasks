@@ -1,5 +1,5 @@
 # Development tasks. Integration tests need Docker (testcontainers).
-.PHONY: run build test test-unit lint fmt sqlc up down logs
+.PHONY: run build test test-unit test-ext lint fmt sqlc up down logs
 
 run:
 	set -a && . ./.env && set +a && go run ./cmd/trilhas serve
@@ -12,6 +12,10 @@ test:
 
 test-unit:
 	go test ./...
+
+# The Udemy extension's pure helpers (needs Node 18+).
+test-ext:
+	node --test extensions/udemy-sync/lib.test.js
 
 lint:
 	golangci-lint run --build-tags=integration ./...

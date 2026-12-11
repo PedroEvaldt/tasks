@@ -28,6 +28,8 @@ type Config struct {
 	MCPToken string
 	// APIToken enables POST /api/import when set.
 	APIToken string
+	// SyncToken enables POST /api/udemy/sync (the browser extension) when set.
+	SyncToken string
 
 	StaleAfter time.Duration
 
@@ -70,6 +72,7 @@ func Load(getenv func(string) string) (Config, error) {
 		SessionSecret:     []byte(getenv("SESSION_SECRET")),
 		MCPToken:          getenv("MCP_TOKEN"),
 		APIToken:          getenv("API_TOKEN"),
+		SyncToken:         getenv("SYNC_TOKEN"),
 		DiscordWebhookURL: get("DISCORD_WEBHOOK_URL", ""),
 		FilesDir:          get("FILES_DIR", "data/files"),
 		AnthropicAPIKey:   strings.TrimSpace(getenv("ANTHROPIC_API_KEY")),
@@ -93,6 +96,12 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if cfg.MCPToken != "" && cfg.MCPToken == cfg.APIToken {
 		problems = append(problems, "MCP_TOKEN and API_TOKEN must be different")
+	}
+	if cfg.SyncToken != "" && len(cfg.SyncToken) < minSecretLen {
+		problems = append(problems, fmt.Sprintf("SYNC_TOKEN must have at least %d characters", minSecretLen))
+	}
+	if cfg.SyncToken != "" && (cfg.SyncToken == cfg.MCPToken || cfg.SyncToken == cfg.APIToken) {
+		problems = append(problems, "SYNC_TOKEN must differ from MCP_TOKEN and API_TOKEN")
 	}
 	if u, err := url.Parse(cfg.PublicUIURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		problems = append(problems, "PUBLIC_UI_URL must be an http(s) URL")

@@ -77,6 +77,8 @@ func TestLoadRejectsBadValues(t *testing.T) {
 		"short secret":      {"SESSION_SECRET": "abc"},
 		"short mcp token":   {"MCP_TOKEN": "abc"},
 		"same tokens":       {"MCP_TOKEN": strings.Repeat("t", 32), "API_TOKEN": strings.Repeat("t", 32)},
+		"short sync token":  {"SYNC_TOKEN": "curto"},
+		"sync token reused": {"API_TOKEN": strings.Repeat("t", 32), "SYNC_TOKEN": strings.Repeat("t", 32)},
 		"bad stale days":    {"STALE_DAYS": "0"},
 		"bad digest hour":   {"DIGEST_HOUR": "24"},
 		"bad timezone":      {"TIMEZONE": "Mars/Base"},

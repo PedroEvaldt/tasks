@@ -22,6 +22,7 @@ Built in phases; each one ends with tests, lint and a Codex review.
 | 4 | MCP endpoint for claude.ai | done |
 | 5 | Discord digest of stale tracks | done |
 | 6 | Notebook (notes, drafts, summaries), summaries and practice questions with Claude | done |
+| 7 | Udemy sync: a Chrome extension marks steps as lectures are completed | done |
 
 Next: Kubernetes manifests and a Woodpecker pipeline, as in `recall`.
 
@@ -29,7 +30,7 @@ Next: Kubernetes manifests and a Woodpecker pipeline, as in `recall`.
 
 ```text
 claude.ai ──HTTPS──▶ Funnel ──▶ tailscale sidecar ──compose net──▶ :8081  /mcp only (Bearer token)
-browser (tailnet) ──HTTPS :8443──▶ tailscale sidecar ──────────▶ :8080  web UI + /api/import (password login)
+browser (tailnet) ──HTTPS :8443──▶ tailscale sidecar ──────────▶ :8080  web UI + /api/import, /api/udemy (password login, tokens)
                                                                    │
                                           internal/track (rules) ──▶ PostgreSQL 16
                                                                    │
@@ -110,6 +111,32 @@ reason is answered by a fallback model in the same call
 (`server-side-fallback-2026-07-01`). Each call is billed to the key's
 Anthropic account; without a key the buttons are hidden and the same work can
 be asked of Claude through MCP.
+
+## Udemy sync
+
+The Chrome extension in [`extensions/udemy-sync`](extensions/udemy-sync)
+runs on the Udemy course player. It reads the course curriculum and your
+completed lectures from the API the player itself uses (signed in as you; your
+Udemy session never leaves Udemy) and posts only lecture ids, titles and
+done/not done to `POST /api/udemy/sync` with the `SYNC_TOKEN` Bearer token.
+
+- The track is the one with a resource linking to the course page
+  (`https://www.udemy.com/course/<slug>/`). Later syncs find it by course id.
+- The first time, each lecture is linked to the step that lists its title
+  under **Aulas na Udemy** in the description (or whose title is the lecture
+  title), in the module named after the Udemy section. Titles are compared
+  without "(optional)", "(2025 Updates)", punctuation or case, and small
+  changes still match. From then on the link is by lecture id, so a renamed
+  lecture keeps its step.
+- A lecture no step lists becomes a new step in its section's module, so
+  lectures Udemy adds later show up. If most lectures match nothing, the sync
+  refuses, because it is probably the wrong track.
+- A step is done when all its lectures are complete (lab solutions marked
+  "(optional)" are not required), and doing when some are. A sync never
+  reopens a step, and a step you delete stays deleted.
+- Optionally the other way: steps you finish in Trilhas send their open
+  lectures back, and the extension marks them complete on Udemy (off by
+  default, in the extension's options).
 
 ## Discord digest
 
